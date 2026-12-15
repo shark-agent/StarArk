@@ -1,54 +1,82 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  agents as initAgents,
   baseSkills,
   defaultSettings,
   initialNotifications,
+  mergeWithBaseSkills,
+  normalizeSkill,
   repos as initRepos,
 } from './data/mockTasks'
 import type {
+  AgentKindId,
+  AgentThread,
   AuditKind,
   AuditLog,
+  ChatTurn,
+  DiffFile,
+  FileEditPayload,
+  ImageAttachment,
   NotificationItem,
   Phase,
-  PipelineStep,
   RepoItem,
   SecurityLevel,
   Skill,
-  StepState,
-  Task,
+  ToolTraceItem,
   ViewMode,
   WorkbenchSettings,
+  WriteMode,
 } from './types/agent'
 import {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
+  Command,
+  Copy,
+  MessageSquarePlus,
+  PanelRightOpen,
+  Pencil,
+  Pin,
+  PinOff,
+  Quote,
+  Scissors,
+  Settings,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react'
+import {
   applyFilePatches,
-  callProviderChat,
+  cleanupTaskWorktree,
   clearSharedState,
   gitCommitFiles,
   loadSharedState,
   openInIde,
   pollRepoWatch,
+  previewThreeWayMerge,
   providerKind,
   rollbackFilePatches,
   runRepoCommand,
   sandboxWorktreeVerify,
   saveSharedState,
 } from './utils/desktopApi'
-import { executeAgentRun, type LaunchOptions } from './utils/agentRunner'
+import { runAutonomousAgentTurn, type AgentLoopParams } from './utils/agentLoop'
+import { buildHandoverPrompt, compactThreadMessages, formatTokenCount, mergeTokenUsage } from './utils/contextManager'
+import { computeLineDiff } from './utils/diff'
+import { callProviderChatWithRetry } from './utils/providerErrors'
+import { copyTextToClipboard } from './utils/threadShare'
 import TopBar from './components/TopBar'
-import LeftSidebar from './components/LeftSidebar'
-import TaskHeader from './components/TaskHeader'
-import AgentPipeline from './components/AgentPipeline'
-import DiffViewer from './components/DiffViewer'
-import ApprovalCard from './components/ApprovalCard'
-import AuditPanel from './components/AuditPanel'
-import HomeView from './components/HomeView'
+import ThreadSidebar from './components/ThreadSidebar'
+import ChatThreadView from './components/ChatThreadView'
+import ChangesInspector from './components/ChangesInspector'
 import SkillView from './components/SkillView'
 import SettingsView from './components/SettingsView'
 import OnboardingModal from './components/OnboardingModal'
 import NotificationsDrawer from './components/NotificationsDrawer'
-import TaskLaunchpad from './components/TaskLaunchpad'
-import AuditExportButton from './components/AuditExportButton'
+import ErrorBoundary from './components/ErrorBoundary'
+import ContextMenu, { type ContextMenuItem } from './components/ContextMenu'
+import ShareThreadModal from './components/ShareThreadModal'
+
+const openReviewInspectorDefault = false
 
 export type SandboxState = 'idle' | 'running' | 'passed'
 export interface Note { id: string; q: string; a: string }
@@ -67,6 +95,8 @@ export interface Runtime {
   sandbox: SandboxState
   verified: boolean
   checks: Record<string, boolean>
+  selectedFiles?: string[]
+  appliedFiles?: string[]
   audit: AuditLog[]
   saved: boolean
   notes: Note[]
@@ -74,28 +104,34 @@ export interface Runtime {
   committedHash?: string
 }
 
-const OPERATOR = '张晨（你）'
 const now = () => new Date().toLocaleTimeString('zh-CN', { hour12: false })
 let seq = 0
-const uid = () => `u${Date.now()}-${seq++}`
+const uid = () => `th${Date.now()}-${seq++}`
 
-function deriveSteps(base: PipelineStep[], rt: Runtime): { step: PipelineStep; state: StepState }[] {
-  return base.map((step, i) => {
-    let state: StepState
-    if (i <= 1) state = i === 1 && rt.sandbox === 'running' ? 'running' : 'done'
-    else if (i === 2) state = rt.phase === 'awaiting' && rt.sandbox === 'idle' ? 'running' : 'done'
-    else if (i === 3) state = rt.phase === 'executed' ? 'done' : 'pending'
-    else state = rt.phase === 'executed' ? (rt.verified ? 'done' : 'running') : 'todo'
-    return { step, state }
-  })
+function makeBlankThread(repo?: RepoItem): AgentThread {
+  return {
+    id: uid(),
+    title: '新对话',
+    repoPath: repo?.path ?? '',
+    repoName: repo?.name ?? '',
+    branch: repo?.branch ?? '',
+    updatedAt: now(),
+    writeMode: 'patch',
+    worktreeIsolated: true,
+    messages: [],
+    files: [],
+    fileEdits: [],
+    applied: false,
+    verified: false,
+    sandbox: 'idle',
+  }
 }
 
 export default function App() {
   const [hydrated, setHydrated] = useState(false)
-  const [view, setView] = useState<ViewMode>('home')
-  const [selectedAgentId, setSelectedAgentId] = useState<string>('feature')
-  const [taskList, setTaskList] = useState<Task[]>([])
-  const [rt, setRt] = useState<Record<string, Runtime>>({})
+  const [view, setView] = useState<ViewMode>('chat')
+  const [threads, setThreads] = useState<AgentThread[]>(() => [makeBlankThread()])
+  const [activeThreadId, setActiveThreadId] = useState<string>('')
   const [repos, setRepos] = useState<RepoItem[]>(initRepos)
   const [activeRepoId, setActiveRepoId] = useState<string>('')
   const [skillList, setSkillList] = useState<Skill[]>(baseSkills)
@@ -107,39 +143,161 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [notifyOpen, setNotifyOpen] = useState(false)
-  const [syncTick, setSyncTick] = useState(0)
   const [watchActive, setWatchActive] = useState(false)
-
-  const [runningJobs, setRunningJobs] = useState<RunningJob[]>([])
-  const [launchError, setLaunchError] = useState('')
-  const [forceLaunchpad, setForceLaunchpad] = useState(false)
+  const [inspectorOpen, setInspectorOpen] = useState(false)
+  const [inspectorTab, setInspectorTab] = useState<'files' | 'review'>('review')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [shareThreadId, setShareThreadId] = useState<string | null>(null)
+  const [renameModal, setRenameModal] = useState<{ id: string; title: string } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null)
+  const [uiFault, setUiFault] = useState<string | null>(null)
+  const [quoteSeed, setQuoteSeed] = useState<{ id: number; text: string } | undefined>(undefined)
+  const [handoverSeed, setHandoverSeed] = useState<{ id: number; threadId: string; text: string } | undefined>(undefined)
+  const [mentionSeed, setMentionSeed] = useState<{ id: number; file: string } | undefined>(undefined)
+  const [conflictFiles, setConflictFiles] = useState<string[]>([])
+  const [mergingConflict, setMergingConflict] = useState(false)
+  const [prefillSkillId, setPrefillSkillId] = useState('')
   const [ideNotice, setIdeNotice] = useState<{ ok: boolean; msg: string } | null>(null)
-  const timers = useRef<number[]>([])
 
-  useEffect(() => () => timers.current.forEach(clearTimeout), [])
+  const [runningMap, setRunningMap] = useState<Record<string, ToolTraceItem[]>>({})
+  const abortMap = useRef<Map<string, AbortController>>(new Map())
+  const openedInspectorInRunRef = useRef<Set<string>>(new Set())
+  const lastContextMenuAtRef = useRef(0)
+  const pendingResumeRef = useRef<{ thread: AgentThread; repos: RepoItem[]; settings: WorkbenchSettings; skills: Skill[] } | null>(null)
+  const persistSnapshotRef = useRef<{
+    view: ViewMode
+    activeRepoId: string
+    activeSkillId: string
+    threads: AgentThread[]
+    activeThreadId: string
+    repos: RepoItem[]
+    skillList: Skill[]
+    settings: WorkbenchSettings
+    notifications: NotificationItem[]
+  }>({ view, activeRepoId, activeSkillId, threads, activeThreadId, repos, skillList, settings, notifications })
+  persistSnapshotRef.current = { view, activeRepoId, activeSkillId, threads, activeThreadId, repos, skillList, settings, notifications }
+
+  useEffect(() => () => {
+    abortMap.current.forEach((c) => c.abort())
+  }, [])
+
+  useEffect(() => {
+    const mode = settings.theme ?? 'light'
+    const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
+    const applyTheme = () => {
+      const dark = mode === 'dark' || (mode === 'system' && Boolean(mq?.matches))
+      document.documentElement.classList.toggle('dark', dark)
+    }
+    applyTheme()
+    if (mode === 'system' && mq) {
+      mq.addEventListener('change', applyTheme)
+      return () => mq.removeEventListener('change', applyTheme)
+    }
+    return undefined
+  }, [settings.theme])
 
   useEffect(() => {
     void loadSharedState()
       .then((disk) => {
-        if (!disk) return
-        if (disk.view) setView(disk.view)
-        if (disk.taskId) setSelectedAgentId(disk.taskId)
-        if (Array.isArray(disk.taskList)) setTaskList(disk.taskList)
-        if (disk.rt) setRt(disk.rt)
-        if (Array.isArray(disk.repos)) setRepos(disk.repos)
-        if (typeof disk.activeRepoId === 'string') setActiveRepoId(disk.activeRepoId)
-        if (disk.skillList?.length) setSkillList(disk.skillList)
+        if (!disk) {
+          const blank = makeBlankThread()
+          setThreads([blank])
+          setActiveThreadId(blank.id)
+          return
+        }
+        const loadedRepos = Array.isArray(disk.repos) ? disk.repos : initRepos
+        setRepos(loadedRepos)
+        const loadedRepoId = typeof disk.activeRepoId === 'string' ? disk.activeRepoId : loadedRepos[0]?.id ?? ''
+        setActiveRepoId(loadedRepoId)
+        const activeR = loadedRepos.find((r) => r.id === loadedRepoId) ?? loadedRepos[0]
+
+        const mergedSkills = disk.skillList?.length ? mergeWithBaseSkills(disk.skillList.map(normalizeSkill)) : skillList
+        if (disk.skillList?.length) setSkillList(mergedSkills)
         if (disk.activeSkillId) setActiveSkillId(disk.activeSkillId)
+        let mergedSettings = settings
         if (disk.settings) {
           const ds = disk.settings
-          setSettings((prev) => ({
-            ...prev,
+          mergedSettings = {
+            ...settings,
             ...ds,
-            routes: { ...prev.routes, ...(ds.routes ?? {}) },
-            providers: ds.providers?.length ? ds.providers : prev.providers,
-          }))
+            routes: { ...settings.routes, ...(ds.routes ?? {}) },
+            providers: ds.providers?.length ? ds.providers : settings.providers,
+          }
+          setSettings(mergedSettings)
         }
-        if (Array.isArray(disk.notifications)) setNotifications(disk.notifications)
+
+        if (Array.isArray(disk.threads) && disk.threads.length > 0) {
+          const loadedThreads = disk.threads.map((t) => ({
+            ...t,
+            worktreeIsolated: t.worktreeIsolated ?? true,
+          }))
+          setThreads(loadedThreads)
+          const targetId = disk.activeThreadId && loadedThreads.some((t) => t.id === disk.activeThreadId)
+            ? disk.activeThreadId
+            : loadedThreads[0].id
+          setActiveThreadId(targetId)
+          setInspectorOpen(openReviewInspectorDefault)
+          const interrupted = loadedThreads.find((t) => t.activeRunCheckpoint && t.activeRunCheckpoint.resumeCount < 2)
+          if (interrupted) {
+            pendingResumeRef.current = { thread: interrupted, repos: loadedRepos, settings: mergedSettings, skills: mergedSkills }
+          }
+        } else {
+          // Migrate legacy taskList records into historical AgentThreads cleanly alongside a fresh blank thread
+          const migrated: AgentThread[] = Array.isArray(disk.taskList)
+            ? disk.taskList.map((t) => {
+                const tr = disk.rt?.[t.id]
+                const isApplied = tr?.phase === 'executed'
+                return {
+                  id: t.id,
+                  title: `${t.no} ${t.title}`,
+                  repoPath: t.repoPath,
+                  repoName: t.repo,
+                  branch: t.branch,
+                  updatedAt: tr?.audit?.[tr.audit.length - 1]?.time ?? now(),
+                  writeMode: 'patch' as WriteMode,
+                  worktreeIsolated: true,
+                  messages: [
+                    {
+                      id: `${t.id}-u`,
+                      role: 'user',
+                      content: t.instruction || t.trigger || t.title,
+                      time: tr?.audit?.[0]?.time ?? '',
+                    },
+                    {
+                      id: `${t.id}-a`,
+                      role: 'assistant',
+                      content: t.approval.conclusion,
+                      time: tr?.audit?.[tr.audit.length - 1]?.time ?? '',
+                      editedFiles: t.files.map((f) => f.file),
+                    },
+                  ],
+                  files: t.files,
+                  fileEdits: t.fileEdits,
+                  applied: isApplied,
+                  verified: Boolean(tr?.verified),
+                  sandbox: tr?.sandbox ?? 'idle',
+                  selectedFiles: tr?.selectedFiles,
+                  appliedFiles: tr?.appliedFiles,
+                  committedHash: tr?.committedHash,
+                  error: tr?.error,
+                }
+              })
+            : []
+          const fresh = makeBlankThread(activeR)
+          setThreads([fresh, ...migrated])
+          setActiveThreadId(fresh.id)
+        }
+
+        if (disk.view === 'skill' || disk.view === 'settings') {
+          setView(disk.view)
+        } else {
+          setView('chat')
+        }
+
+        if (Array.isArray(disk.notifications)) {
+          setNotifications(disk.notifications.slice(0, 20))
+        }
         if (disk.savedAt) setSavedAt(disk.savedAt)
       })
       .finally(() => setHydrated(true))
@@ -150,11 +308,12 @@ export default function App() {
     void saveSharedState({
       version: 1,
       view,
-      taskId: selectedAgentId,
+      taskId: '',
       activeRepoId,
       activeSkillId,
-      taskList,
-      rt,
+      threads,
+      activeThreadId,
+      rt: {},
       repos,
       skillList,
       settings,
@@ -164,17 +323,31 @@ export default function App() {
       if (ok) setSavedAt(t)
     })
     return true
-  }, [view, selectedAgentId, activeRepoId, activeSkillId, taskList, rt, repos, skillList, settings, notifications])
+  }, [view, activeRepoId, activeSkillId, threads, activeThreadId, repos, skillList, settings, notifications])
 
   useEffect(() => {
     if (!hydrated) return
     persistNow()
   }, [hydrated, persistNow])
 
-  const activeAgent = initAgents.find((a) => a.id === selectedAgentId || a.taskId === selectedAgentId) ?? initAgents[0]
   const activeRepo = repos.find((r) => r.id === activeRepoId) ?? repos[0]
+  const activeThread = threads.find((t) => t.id === activeThreadId) ?? threads[0]
 
-  // 仅当用户显式开启「保存即检」时监听本地文件改动，并自动运行校验命令
+  // Keep empty thread's repo synced with activeRepo
+  useEffect(() => {
+    if (!activeThread || !activeRepo) return
+    if (activeThread.messages.length === 0 && activeThread.files.length === 0 && activeThread.repoPath !== activeRepo.path) {
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === activeThread.id
+            ? { ...t, repoPath: activeRepo.path, repoName: activeRepo.name, branch: activeRepo.branch }
+            : t,
+        ),
+      )
+    }
+  }, [activeThread?.id, activeRepo?.path])
+
+  // Watch mode when enabled
   useEffect(() => {
     if (!watchActive || !activeRepo?.path) {
       if (activeRepo?.path) void pollRepoWatch(activeRepo.path, false)
@@ -191,16 +364,18 @@ export default function App() {
         try {
           const chk = await runRepoCommand(repoPath, settings.defaultTestCmd)
           if (!chk.ok) {
+            const errBody = (chk.stderr || chk.stdout).slice(0, 1500)
             setNotifications((n) => [
               {
                 id: uid(),
                 time: now(),
                 repo: repoName,
+                repoPath,
                 title: `文件保存校验失败：${res.changed.slice(0, 2).join(', ')}`,
-                desc: `${settings.defaultTestCmd} 返回退出码 ${chk.exitCode}，可切至「Bug 修复与 CI」一键修复。`,
+                desc: `${settings.defaultTestCmd} 返回退出码 ${chk.exitCode}，可点击下方按钮直接转交 Agent 修复。`,
+                fixPrompt: `我刚保存了 ${res.changed.join(', ')}，运行 ${settings.defaultTestCmd} 报错 (exitCode=${chk.exitCode})：\n\`\`\`\n${errBody}\n\`\`\`\n请定位原因并修复。`,
                 kind: 'alert',
                 unread: true,
-                taskId: 'ci',
               },
               ...n,
             ])
@@ -219,299 +394,861 @@ export default function App() {
     }
   }, [watchActive, activeRepo?.path, activeRepo?.name, settings.defaultTestCmd, settings.nativeNotify])
 
-  const task = useMemo(
-    () =>
-      forceLaunchpad
-        ? undefined
-        : taskList.find((t) => t.id === selectedAgentId) ??
-          taskList.find((t) => t.agentId === activeAgent.id && (!activeRepo || t.repoPath === activeRepo.path)),
-    [forceLaunchpad, taskList, activeAgent.id, activeRepo, selectedAgentId],
-  )
-  const cur = task ? rt[task.id] : undefined
+  const patchThread = useCallback((id: string, fn: (t: AgentThread) => AgentThread) => {
+    setThreads((prev) => prev.map((t) => (t.id === id ? fn(t) : t)))
+  }, [])
 
-  const patch = useCallback((id: string, fn: (r: Runtime) => Runtime) => setRt((s) => ({ ...s, [id]: fn(s[id]) })), [])
-  const log = (kind: AuditKind, title: string, desc: string, actor: string): AuditLog => ({ id: uid(), time: now(), kind, title, desc, actor })
+  const createNewThreadForRepo = (repoId?: string) => {
+    const targetRepo = (repoId ? repos.find((r) => r.id === repoId) : undefined) ?? activeRepo
+    const emptyExisting = threads.find(
+      (t) =>
+        !t.archived &&
+        t.messages.length === 0 &&
+        t.files.length === 0 &&
+        !runningMap[t.id] &&
+        (!targetRepo || t.repoPath === targetRepo.path),
+    )
+    if (emptyExisting) {
+      setActiveThreadId(emptyExisting.id)
+      setInspectorOpen(false)
+      setConflictFiles([])
+      setView('chat')
+      return
+    }
+    const fresh = makeBlankThread(targetRepo)
+    setThreads((prev) => [fresh, ...prev])
+    setActiveThreadId(fresh.id)
+    setInspectorOpen(false)
+    setConflictFiles([])
+    setView('chat')
+  }
 
-  const launchAgentTask = async (input: Omit<LaunchOptions, 'agent' | 'repo' | 'settings' | 'onProgress'>) => {
-    if (!activeRepo) return
-    const jobId = uid()
-    const agentSnap = activeAgent
-    const repoSnap = activeRepo
-    setLaunchError('')
-    setRunningJobs((jobs) => [
-      {
-        id: jobId,
-        agentId: agentSnap.id,
-        agentName: agentSnap.name,
-        repoName: repoSnap.name,
-        instruction: input.instruction.slice(0, 60),
-        progress: '正在启动代理分析…',
-        startedAt: now(),
-      },
-      ...jobs,
-    ])
-    try {
-      const result = await executeAgentRun({
-        ...input,
-        agent: agentSnap,
-        repo: repoSnap,
-        settings,
-        onProgress: (msg) =>
-          setRunningJobs((jobs) => jobs.map((j) => (j.id === jobId ? { ...j, progress: msg } : j))),
-      })
-      if (!result.ok) {
-        setLaunchError(result.error)
-        return
-      }
-      const created = result.tasks
-      const newRts: Record<string, Runtime> = {}
-      for (const t of created) {
-        newRts[t.id] = {
-          phase: 'awaiting',
-          sandbox: 'idle',
-          verified: false,
-          checks: Object.fromEntries(t.approval.checklist.map((c) => [c.id, c.checked])),
-          audit: t.audit,
-          saved: false,
-          notes: [],
-        }
-      }
+  const createNewThread = () => createNewThreadForRepo(activeRepoId)
 
-      setTaskList((list) => {
-        const cleaned = input.batchAudit
-          ? list
-          : list.filter((t) => rt[t.id]?.phase === 'executed' || !(t.agentId === agentSnap.id && t.repoPath === repoSnap.path))
-        return [...created, ...cleaned]
-      })
-      setRt((prev) => ({ ...prev, ...newRts }))
-      setForceLaunchpad(false)
-      setSelectedAgentId(created[0].id)
-      setNotifications((n) => [
-        ...created.map((t) => ({
-          id: uid(),
-          time: '刚刚',
-          repo: repoSnap.name,
-          title: `${t.no} ${t.title}`,
-          desc: t.approval.conclusion,
-          kind: 'alert' as const,
-          unread: true,
-          taskId: t.id,
-        })),
-        ...n,
-      ])
-      if (created.length > 1) setView('home')
-    } catch (e) {
-      setLaunchError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setRunningJobs((jobs) => jobs.filter((j) => j.id !== jobId))
+  const assignThreadRepo = (threadId: string, repoId: string) => {
+    const targetRepo = repos.find((r) => r.id === repoId)
+    if (!targetRepo) return
+    patchThread(threadId, (t) => ({
+      ...t,
+      repoPath: targetRepo.path,
+      repoName: targetRepo.name,
+      branch: targetRepo.branch,
+    }))
+    setActiveRepoId(targetRepo.id)
+  }
+
+  const selectThread = (id: string) => {
+    setActiveThreadId(id)
+    setInspectorOpen(false)
+    setConflictFiles([])
+    setView('chat')
+  }
+
+  const closeInspector = () => {
+    setInspectorOpen(false)
+    if (activeThread) {
+      patchThread(activeThread.id, (t) => ({ ...t, inspectorDismissed: true }))
     }
   }
 
-  const selectVariant = (idx: number) => {
-    if (!task || !task.variants?.[idx] || cur?.phase === 'executed') return
-    const v = task.variants[idx]
-    setTaskList((list) =>
-      list.map((t) =>
-        t.id === task.id
-          ? {
-              ...t,
-              activeVariantIdx: idx,
-              files: v.files,
-              fileEdits: v.fileEdits,
-              approval: { ...t.approval, conclusion: v.summary, tscBadge: `${v.files.length} 个文件` },
-            }
-          : t,
-      ),
+  const toggleInspector = () => {
+    if (inspectorOpen) {
+      closeInspector()
+    } else {
+      setInspectorOpen(true)
+      if (activeThread) {
+        patchThread(activeThread.id, (t) => ({ ...t, inspectorDismissed: false }))
+      }
+    }
+  }
+
+  const openFiles = () => {
+    setInspectorTab('files')
+    setInspectorOpen(true)
+  }
+
+  const openReview = () => {
+    setInspectorTab('review')
+    setInspectorOpen(true)
+    if (activeThread) {
+      patchThread(activeThread.id, (t) => ({ ...t, inspectorDismissed: false }))
+    }
+  }
+
+  const archiveThread = (id: string, archived: boolean) => {
+    setThreads((prev) => {
+      const next = prev.map((t) => (t.id === id ? { ...t, archived } : t))
+      if (archived && activeThreadId === id) {
+        const nextActive = next.find((t) => !t.archived)
+        if (nextActive) {
+          setActiveThreadId(nextActive.id)
+          setInspectorOpen(false)
+        } else {
+          const fresh = makeBlankThread(activeRepo)
+          setActiveThreadId(fresh.id)
+          setInspectorOpen(false)
+          return [fresh, ...next]
+        }
+      }
+      return next
+    })
+    setIdeNotice({ ok: true, msg: archived ? '对话已归档（可在左侧「归档」标签查看）' : '已还原至对话列表' })
+    window.setTimeout(() => setIdeNotice(null), 2600)
+  }
+
+  const togglePinThread = (id: string) => {
+    patchThread(id, (t) => ({ ...t, pinned: !t.pinned }))
+  }
+
+  const renameThread = (id: string, title: string) => {
+    const clean = title.trim()
+    if (!clean) return
+    patchThread(id, (t) => ({ ...t, title: clean }))
+  }
+
+  const deleteThread = (id: string) => {
+    const removing = threads.find((t) => t.id === id)
+    if (removing?.worktreePath && removing.repoPath) {
+      void cleanupTaskWorktree(removing.repoPath, removing.worktreePath)
+    }
+    abortMap.current.get(id)?.abort()
+    abortMap.current.delete(id)
+    setRunningMap((prev) => {
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+    setThreads((prev) => {
+      const rest = prev.filter((t) => t.id !== id)
+      const visibleRest = rest.filter((t) => !t.archived)
+      if (rest.length === 0) {
+        const fresh = makeBlankThread(activeRepo)
+        setActiveThreadId(fresh.id)
+        setInspectorOpen(false)
+        return [fresh]
+      }
+      if (activeThreadId === id) {
+        const nextActive = visibleRest[0] ?? rest[0]
+        setActiveThreadId(nextActive.id)
+        setInspectorOpen(false)
+      }
+      return rest
+    })
+    setNotifications((n) => n.filter((item) => item.taskId !== id))
+  }
+
+  const cancelThreadRun = (threadId: string) => {
+    const ctrl = abortMap.current.get(threadId)
+    if (ctrl) {
+      ctrl.abort()
+      abortMap.current.delete(threadId)
+    }
+    patchThread(threadId, (t) => ({ ...t, activeRunCheckpoint: undefined }))
+    setRunningMap((prev) => {
+      const next = { ...prev }
+      delete next[threadId]
+      return next
+    })
+  }
+
+  const executeLoopTurn = async (
+    threadId: string,
+    threadRepo: RepoItem,
+    turnTitle: string,
+    loopOpts: Omit<AgentLoopParams, 'signal' | 'onTraceUpdate' | 'onWorkspaceUpdate' | 'onCheckpoint'>,
+    usedSkill?: Skill,
+  ) => {
+    const ctrl = new AbortController()
+    abortMap.current.set(threadId, ctrl)
+    setRunningMap((prev) => ({
+      ...prev,
+      [threadId]: loopOpts.resumeCheckpoint?.traces ?? loopOpts.resumeState?.traces ?? loopOpts.resumeAlign?.traces ?? [],
+    }))
+    const startedMs = Date.now()
+
+    try {
+      const res = await runAutonomousAgentTurn({
+        ...loopOpts,
+        signal: ctrl.signal,
+        onCheckpoint: (cp) => {
+          patchThread(threadId, (t) => ({ ...t, activeRunCheckpoint: cp }))
+          const snap = persistSnapshotRef.current
+          const nextThreads = snap.threads.map((t) => (t.id === threadId ? { ...t, activeRunCheckpoint: cp } : t))
+          void saveSharedState({
+            version: 1,
+            view: snap.view,
+            taskId: '',
+            activeRepoId: snap.activeRepoId,
+            activeSkillId: snap.activeSkillId,
+            threads: nextThreads,
+            activeThreadId: snap.activeThreadId,
+            rt: {},
+            repos: snap.repos,
+            skillList: snap.skillList,
+            settings: snap.settings,
+            notifications: snap.notifications,
+            savedAt: now(),
+          })
+        },
+        onWorktreeReady: (wtPath) => {
+          patchThread(threadId, (t) => ({ ...t, worktreePath: wtPath, worktreeIsolated: true }))
+        },
+        onTraceUpdate: (traces) => {
+          setRunningMap((prev) => ({ ...prev, [threadId]: traces }))
+        },
+        onWorkspaceUpdate: (files, fileEdits, autoApplied) => {
+          patchThread(threadId, (t) => ({
+            ...t,
+            files,
+            fileEdits,
+            applied: autoApplied ? true : t.applied && !files.some((f) => !t.appliedFiles?.includes(f.file)),
+            sandbox: 'idle',
+            selectedFiles: fileEdits.map((e) => e.file),
+            ...(autoApplied ? { appliedFiles: fileEdits.map((e) => e.file) } : {}),
+          }))
+        },
+      })
+
+      if (res.aborted) {
+        patchThread(threadId, (t) => ({
+          ...t,
+          updatedAt: now(),
+          pendingCommand: undefined,
+          activeRunCheckpoint: undefined,
+          ...(res.traces.length > 0
+            ? {
+                messages: [
+                  ...t.messages,
+                  {
+                    id: uid(),
+                    role: 'assistant',
+                    content: '本轮执行已手动停止。你可以补充指令继续对话。',
+                    time: now(),
+                    traces: res.traces,
+                  },
+                ],
+              }
+            : {}),
+        }))
+        return
+      }
+
+      if (res.pendingAlignment) {
+        patchThread(threadId, (t) => ({
+          ...t,
+          updatedAt: now(),
+          files: res.files,
+          fileEdits: res.fileEdits,
+          activeRunCheckpoint: undefined,
+          pendingAlignment: res.pendingAlignment,
+        }))
+        return
+      }
+
+      if (res.pendingCommand) {
+        patchThread(threadId, (t) => ({
+          ...t,
+          updatedAt: now(),
+          files: res.files,
+          fileEdits: res.fileEdits,
+          activeRunCheckpoint: undefined,
+          pendingCommand: res.pendingCommand,
+        }))
+        return
+      }
+
+      const assistantTurn: ChatTurn = {
+        id: uid(),
+        role: 'assistant',
+        content: res.ok ? res.summary : '',
+        time: now(),
+        traces: res.traces,
+        editedFiles: res.files.map((f) => f.file),
+        evidence: res.evidence,
+        unverifiedEdits: res.unverifiedEdits,
+        error: res.ok ? undefined : res.error,
+        errorCode: res.ok ? undefined : res.errorCode,
+        usage: res.usage,
+      }
+
+      patchThread(threadId, (t) => ({
+        ...t,
+        updatedAt: now(),
+        pendingCommand: undefined,
+        pendingAlignment: undefined,
+        activeRunCheckpoint: undefined,
+        ...(loopOpts.resumeAlign ? { alignFirst: false } : {}),
+        files: res.files,
+        fileEdits: res.fileEdits,
+        applied: res.autoApplied ? true : t.applied,
+        verified: res.autoApplied ? false : t.verified,
+        selectedFiles: res.fileEdits.map((e) => e.file),
+        ...(res.autoApplied ? { appliedFiles: res.fileEdits.map((e) => e.file) } : {}),
+        ...(res.usage ? { usageTotal: mergeTokenUsage(t.usageTotal, res.usage) } : {}),
+        messages: [...t.messages, assistantTurn],
+      }))
+
+      if (res.files.length > 0) {
+        setNotifications((n) => [
+          {
+            id: uid(),
+            time: now(),
+            repo: threadRepo.name,
+            title: turnTitle,
+            desc: res.autoApplied
+              ? `Agent 已写入 ${res.files.length} 个文件至工作区（可随时一键回滚）`
+              : `Agent 已生成 ${res.files.length} 个文件变更，等待审阅应用`,
+            kind: res.autoApplied ? 'success' : 'alert',
+            unread: true,
+            taskId: threadId,
+          },
+          ...n,
+        ])
+      }
+
+      if (res.ok && usedSkill) {
+        const elapsedSec = `${((Date.now() - startedMs) / 1000).toFixed(1)}s`
+        setSkillList((list) =>
+          list.map((s) =>
+            s.id === usedSkill.id
+              ? {
+                  ...s,
+                  runCount: s.runCount + 1,
+                  lastRun: `刚刚 (${elapsedSec})`,
+                  runs: [
+                    {
+                      id: uid(),
+                      taskNo: threadRepo.name,
+                      title: turnTitle,
+                      status: 'passed',
+                      duration: elapsedSec,
+                      time: now(),
+                    },
+                    ...s.runs,
+                  ],
+                }
+              : s,
+          ),
+        )
+      }
+    } catch (e) {
+      patchThread(threadId, (t) => ({
+        ...t,
+        updatedAt: now(),
+        pendingCommand: undefined,
+        activeRunCheckpoint: undefined,
+        messages: [
+          ...t.messages,
+          {
+            id: uid(),
+            role: 'assistant',
+            content: '',
+            time: now(),
+            error: e instanceof Error ? e.message : String(e),
+          },
+        ],
+      }))
+    } finally {
+      abortMap.current.delete(threadId)
+      setRunningMap((prev) => {
+        const next = { ...prev }
+        delete next[threadId]
+        return next
+      })
+    }
+  }
+
+  const sendMessageToThread = async (
+    thread: AgentThread,
+    params: { text: string; mentionedFiles: string[]; images?: ImageAttachment[]; skill?: Skill },
+  ) => {
+    const threadRepo = repos.find((r) => r.path === thread.repoPath) ?? activeRepo
+    if (!threadRepo || runningMap[thread.id]) return
+
+    const userTurn: ChatTurn = {
+      id: uid(),
+      role: 'user',
+      content: params.text,
+      time: now(),
+      mentionedFiles: params.mentionedFiles.length > 0 ? params.mentionedFiles : undefined,
+      images: params.images && params.images.length > 0 ? params.images : undefined,
+      skillName: params.skill?.name,
+    }
+
+    const isFirstTurn = thread.messages.length === 0
+    const nextTitle = isFirstTurn ? params.text.replace(/\s+/g, ' ').slice(0, 28) : thread.title
+    const priorTurns = thread.messages
+
+    openedInspectorInRunRef.current.delete(thread.id)
+    patchThread(thread.id, (t) => ({
+      ...t,
+      title: nextTitle,
+      repoPath: threadRepo.path,
+      repoName: threadRepo.name,
+      branch: threadRepo.branch,
+      updatedAt: now(),
+      pendingCommand: undefined,
+      inspectorDismissed: false,
+      error: undefined,
+      messages: [...t.messages, userTurn],
+    }))
+
+    await executeLoopTurn(
+      thread.id,
+      threadRepo,
+      nextTitle,
+      {
+        threadId: thread.id,
+        repo: threadRepo,
+        settings,
+        writeMode: thread.writeMode,
+        alignMode: Boolean(thread.alignFirst),
+        priorTurns,
+        userInput: params.text,
+        mentionedFiles: params.mentionedFiles,
+        images: params.images,
+        existingEdits: thread.fileEdits,
+        approvedCommands: thread.approvedCommands,
+        worktreeIsolated: thread.worktreeIsolated,
+        existingWorktreePath: thread.worktreePath,
+        multiAgent: thread.multiAgent,
+        skill: params.skill,
+      },
+      params.skill,
     )
   }
 
-  const runSandbox = async () => {
-    if (!task || !cur) return
-    if (cur.sandbox === 'running' || cur.phase === 'executed') return
-    patch(task.id, (r) => ({ ...r, error: undefined, sandbox: 'running' }))
+  const resumeFromCheckpoint = async (
+    thread: AgentThread,
+    override?: { repos: RepoItem[]; settings: WorkbenchSettings; skills: Skill[] },
+  ) => {
+    const cp = thread.activeRunCheckpoint
+    if (!cp || runningMap[thread.id]) return
+    const repoPool = override?.repos ?? repos
+    const useSettings = override?.settings ?? settings
+    const skillPool = override?.skills ?? skillList
+    const threadRepo = repoPool.find((r) => r.path === thread.repoPath) ?? repoPool[0]
+    if (!threadRepo) return
+    const usedSkill = cp.skillId ? skillPool.find((s) => s.id === cp.skillId) : undefined
+    const bumpedCp = {
+      ...cp,
+      resumeCount: cp.resumeCount + 1,
+      traces: [
+        ...cp.traces,
+        { id: uid(), tool: 'list_files' as const, label: '已从断点恢复继续执行', detail: '接续上次中断的工具循环', status: 'ok' as const },
+      ],
+    }
+    patchThread(thread.id, (t) => ({ ...t, activeRunCheckpoint: bumpedCp }))
+    await executeLoopTurn(
+      thread.id,
+      threadRepo,
+      thread.title,
+      {
+        threadId: thread.id,
+        repo: threadRepo,
+        settings: useSettings,
+        writeMode: thread.writeMode,
+        alignMode: Boolean(thread.alignFirst),
+        priorTurns: thread.messages,
+        userInput: '',
+        mentionedFiles: [],
+        existingEdits: thread.fileEdits,
+        approvedCommands: thread.approvedCommands,
+        worktreeIsolated: thread.worktreeIsolated,
+        existingWorktreePath: thread.worktreePath,
+        multiAgent: thread.multiAgent,
+        skill: usedSkill,
+        resumeCheckpoint: bumpedCp,
+      },
+      usedSkill,
+    )
+  }
+
+  useEffect(() => {
+    if (!hydrated || !pendingResumeRef.current) return
+    const pending = pendingResumeRef.current
+    pendingResumeRef.current = null
+    setActiveThreadId(pending.thread.id)
+    setView('chat')
+    void resumeFromCheckpoint(pending.thread, {
+      repos: pending.repos,
+      settings: pending.settings,
+      skills: pending.skills,
+    })
+  }, [hydrated])
+
+  const resolvePendingAlignment = async (thread: AgentThread, reply: string, startCoding: boolean) => {
+    if (!thread.pendingAlignment || runningMap[thread.id]) return
+    const threadRepo = repos.find((r) => r.path === thread.repoPath) ?? activeRepo
+    if (!threadRepo) return
+    const pa = thread.pendingAlignment
+    const usedSkill = pa.skillId ? skillList.find((s) => s.id === pa.skillId) : undefined
+    patchThread(thread.id, (t) => ({
+      ...t,
+      pendingAlignment: undefined,
+      ...(startCoding ? { alignFirst: false } : {}),
+    }))
+    await executeLoopTurn(
+      thread.id,
+      threadRepo,
+      thread.title,
+      {
+        threadId: thread.id,
+        repo: threadRepo,
+        settings,
+        writeMode: thread.writeMode,
+        alignMode: !startCoding,
+        priorTurns: thread.messages,
+        userInput: '',
+        mentionedFiles: [],
+        existingEdits: thread.fileEdits,
+        skill: usedSkill,
+        resumeAlign: {
+          convMessages: pa.convMessages,
+          traces: pa.traces,
+          userReply: reply,
+          startCoding,
+        },
+      },
+      usedSkill,
+    )
+  }
+
+  const resolvePendingCommand = async (thread: AgentThread, approved: boolean) => {
+    if (!thread.pendingCommand || runningMap[thread.id]) return
+    const threadRepo = repos.find((r) => r.path === thread.repoPath) ?? activeRepo
+    if (!threadRepo) return
+    const pc = thread.pendingCommand
+    const usedSkill = pc.skillId ? skillList.find((s) => s.id === pc.skillId) : undefined
+    patchThread(thread.id, (t) => ({
+      ...t,
+      pendingCommand: undefined,
+      ...(approved ? { approvedCommands: Array.from(new Set([...(t.approvedCommands ?? []), pc.command])) } : {}),
+    }))
+    await executeLoopTurn(
+      thread.id,
+      threadRepo,
+      thread.title,
+      {
+        threadId: thread.id,
+        repo: threadRepo,
+        settings,
+        writeMode: thread.writeMode,
+        priorTurns: thread.messages,
+        userInput: '',
+        mentionedFiles: [],
+        existingEdits: thread.fileEdits,
+        skill: usedSkill,
+        resumeState: {
+          convMessages: pc.convMessages,
+          traces: pc.traces,
+          command: pc.command,
+          approved,
+        },
+      },
+      usedSkill,
+    )
+  }
+
+  const startFixFromNotification = (item: NotificationItem) => {
+    if (!item.fixPrompt) return
+    const targetRepo = repos.find((r) => r.path === item.repoPath) ?? activeRepo
+    if (!targetRepo) return
+    const fresh = makeBlankThread(targetRepo)
+    setThreads((prev) => [fresh, ...prev])
+    setActiveThreadId(fresh.id)
+    setInspectorOpen(false)
+    setView('chat')
+    setNotifications((n) => n.map((x) => (x.id === item.id ? { ...x, unread: false } : x)))
+    void sendMessageToThread(fresh, { text: item.fixPrompt, mentionedFiles: [] })
+  }
+
+  // Changes Inspector delivery actions
+  const toggleThreadFile = (file: string) => {
+    if (!activeThread || activeThread.applied) return
+    const all = activeThread.fileEdits.map((e) => e.file)
+    const current = activeThread.selectedFiles ?? all
+    const next = current.includes(file) ? current.filter((f) => f !== file) : [...current, file]
+    patchThread(activeThread.id, (t) => ({ ...t, error: undefined, sandbox: 'idle', selectedFiles: next }))
+  }
+
+  const runThreadSandbox = async () => {
+    if (!activeThread || activeThread.sandbox === 'running' || activeThread.applied) return
+    const all = activeThread.fileEdits
+    const selected = activeThread.selectedFiles ? all.filter((e) => activeThread.selectedFiles!.includes(e.file)) : all
+    if (selected.length === 0) {
+      patchThread(activeThread.id, (t) => ({ ...t, error: '请至少勾选 1 个需要预演的文件' }))
+      return
+    }
+    patchThread(activeThread.id, (t) => ({ ...t, error: undefined, sandbox: 'running' }))
     const res = await sandboxWorktreeVerify(
-      task.repoPath,
+      activeThread.repoPath,
       settings.defaultTestCmd,
-      task.fileEdits.map((e) => ({ file: e.file, content: e.patchedContent })),
+      selected.map((e) => ({ file: e.file, content: e.patchedContent })),
     )
     if (!res.ok) {
-      patch(task.id, (r) => ({
-        ...r,
+      patchThread(activeThread.id, (t) => ({
+        ...t,
         sandbox: 'idle',
-        error: `${res.message} (exitCode=${res.exitCode}): ${(res.stderr || res.stdout).slice(0, 260)}`,
-        audit: [...r.audit, log('rollback', 'Worktree 沙箱预演未通过', `${settings.defaultTestCmd} 返回退出码 ${res.exitCode}`, '影子沙箱')],
+        error: `${res.message} (exitCode=${res.exitCode}): ${(res.stderr || res.stdout).slice(0, 240)}`,
       }))
       return
     }
-    patch(task.id, (r) => ({
-      ...r,
-      sandbox: 'passed',
-      audit: [...r.audit, log('sandbox', res.isolated ? 'Worktree 影子沙箱预演通过' : '本地校验通过', res.message, '影子沙箱')],
-    }))
+    patchThread(activeThread.id, (t) => ({ ...t, sandbox: 'passed', error: undefined }))
   }
 
-  const approve = async () => {
-    if (!task || !cur || cur.phase === 'executed') return
-    const unchecked = task.approval.checklist.filter((c) => !cur.checks[c.id]).length
-    if (unchecked > 0) {
-      patch(task.id, (r) => ({ ...r, error: `无法应用补丁：请先确认全部前置检查项（还剩 ${unchecked} 项未勾选）` }))
+  const handleCompactContext = (threadId: string) => {
+    const target = threads.find((t) => t.id === threadId)
+    if (!target) return
+    const res = compactThreadMessages(target.messages)
+    patchThread(threadId, (t) => ({ ...t, messages: res.messages }))
+    setIdeNotice({
+      ok: true,
+      msg: res.savedTokens > 0 ? `已精简早期历史上下文，释放约 ${formatTokenCount(res.savedTokens)} tokens` : '当前历史上下文已经很精简',
+    })
+    window.setTimeout(() => setIdeNotice(null), 2600)
+  }
+
+  const handleHandoverNewThread = (thread: AgentThread) => {
+    const targetRepo = repos.find((r) => r.path === thread.repoPath) ?? activeRepo
+    const fresh = makeBlankThread(targetRepo)
+    setThreads((prev) => [fresh, ...prev])
+    setActiveThreadId(fresh.id)
+    setInspectorOpen(false)
+    setView('chat')
+    setHandoverSeed({ id: Date.now(), threadId: fresh.id, text: buildHandoverPrompt(thread) })
+  }
+
+  const approveThreadChanges = async (force = false) => {
+    if (!activeThread || activeThread.applied) return
+    const all = activeThread.fileEdits
+    const selected = activeThread.selectedFiles ? all.filter((e) => activeThread.selectedFiles!.includes(e.file)) : all
+    if (selected.length === 0) {
+      patchThread(activeThread.id, (t) => ({ ...t, error: '请至少勾选 1 个要写入的变更文件' }))
       return
     }
     const hitRule = settings.protectedPaths.find((rule) => {
       const prefix = rule.replace(/\*.*$/, '')
-      return prefix && task.files.some((f) => f.file.includes(prefix))
+      return prefix && selected.some((f) => f.file.includes(prefix))
     })
     if (hitRule) {
-      patch(task.id, (r) => ({
-        ...r,
-        error: `安全红线拦截：变更文件命中受保护规则「${hitRule}」，已禁止写入`,
-        audit: [...r.audit, log('rollback', '安全红线拦截写入', `命中受保护路径规则「${hitRule}」`, '策略引擎')],
-      }))
+      patchThread(activeThread.id, (t) => ({ ...t, error: `安全红线拦截：命中受保护规则「${hitRule}」` }))
       return
     }
-
+    setConflictFiles([])
     const writeRes = await applyFilePatches(
-      task.repoPath,
-      task.id,
-      task.fileEdits.map((e) => ({ file: e.file, content: e.patchedContent })),
+      activeThread.repoPath,
+      activeThread.id,
+      selected.map((e) => ({ file: e.file, content: e.patchedContent })),
+      {
+        expectedOriginals: selected.map((e) => ({ file: e.file, expectedContent: e.originalContent, isNew: e.isNew })),
+        force,
+      },
     )
     if (!writeRes.ok) {
-      patch(task.id, (r) => ({ ...r, error: `写入磁盘失败：${writeRes.message}` }))
+      if (writeRes.conflictFiles?.length) setConflictFiles(writeRes.conflictFiles)
+      patchThread(activeThread.id, (t) => ({ ...t, error: `写入磁盘失败：${writeRes.message}` }))
       return
     }
-
-    patch(task.id, (r) => ({
-      ...r,
-      error: undefined,
-      phase: 'executed',
+    if (activeThread.worktreePath) {
+      void cleanupTaskWorktree(activeThread.repoPath, activeThread.worktreePath)
+    }
+    const appliedNames = selected.map((e) => e.file)
+    patchThread(activeThread.id, (t) => ({
+      ...t,
+      applied: true,
       verified: false,
-      audit: [...r.audit, log('human', '已写入本地工作区', writeRes.message, OPERATOR)],
+      worktreePath: undefined,
+      error: undefined,
+      appliedFiles: appliedNames,
+      updatedAt: now(),
     }))
-
-    const verifyRes = await runRepoCommand(task.repoPath, settings.defaultTestCmd)
-    patch(task.id, (r) =>
-      r.phase === 'executed'
+    const verifyRes = await runRepoCommand(activeThread.repoPath, settings.defaultTestCmd)
+    patchThread(activeThread.id, (t) =>
+      t.applied
         ? {
-            ...r,
+            ...t,
             verified: verifyRes.ok,
-            error: verifyRes.ok ? undefined : `补丁已写入，但回归校验未通过 (exitCode=${verifyRes.exitCode})：${(verifyRes.stderr || verifyRes.stdout).slice(0, 260)}`,
-            audit: [
-              ...r.audit,
-              log(
-                verifyRes.ok ? 'verify' : 'rollback',
-                verifyRes.ok ? '写入后校验通过' : '写入后校验未通过',
-                `${settings.defaultTestCmd} · 耗时 ${verifyRes.durationMs}ms`,
-                '本地校验器',
-              ),
-            ],
+            error: verifyRes.ok
+              ? undefined
+              : `已写入工作区，但校验未通过 (exitCode=${verifyRes.exitCode})：${(verifyRes.stderr || verifyRes.stdout).slice(0, 220)}`,
           }
-        : r,
+        : t,
     )
   }
 
-  const rollback = async () => {
-    if (!task || !cur || cur.phase !== 'executed') return
-    const rbRes = await rollbackFilePatches(task.id)
+  const smartMergeConflicts = async () => {
+    if (!activeThread || activeThread.applied || mergingConflict) return
+    const targetFiles = conflictFiles.length > 0 ? conflictFiles : activeThread.fileEdits.map((e) => e.file)
+    const relevantEdits = activeThread.fileEdits.filter((e) => targetFiles.includes(e.file))
+    if (relevantEdits.length === 0) return
+
+    setMergingConflict(true)
+    try {
+      const mergeRes = await previewThreeWayMerge(
+        activeThread.repoPath,
+        relevantEdits.map((e) => ({
+          file: e.file,
+          originalContent: e.originalContent,
+          patchedContent: e.patchedContent,
+          isNew: e.isNew,
+        })),
+      )
+
+      const updatedEdits: FileEditPayload[] = activeThread.fileEdits.map((e) => ({ ...e }))
+      const trueConflicts: { edit: FileEditPayload; diskContent: string }[] = []
+      let cleanCount = 0
+
+      for (const r of mergeRes.results) {
+        const idx = updatedEdits.findIndex((e) => e.file === r.file)
+        if (idx < 0) continue
+        if (r.status === 'clean_merged' || r.status === 'unchanged') {
+          updatedEdits[idx] = {
+            ...updatedEdits[idx],
+            originalContent: r.diskContent,
+            patchedContent: r.mergedContent,
+          }
+          cleanCount++
+        } else {
+          trueConflicts.push({ edit: updatedEdits[idx], diskContent: r.diskContent })
+        }
+      }
+
+      let aiMergedCount = 0
+      const failedFiles: string[] = []
+      if (trueConflicts.length > 0) {
+        const route = settings.routes.coding
+        const prov = settings.providers.find((p) => p.id === route.providerId && p.enabled)
+        if (!prov || !route.model || (!prov.isLocal && !prov.apiKey.trim())) {
+          patchThread(activeThread.id, (t) => ({
+            ...t,
+            error: `三方自动合并已完成 ${cleanCount} 个无冲突文件；以下文件存在重叠冲突且尚未配置可用模型进行智能融合：${trueConflicts.map((x) => x.edit.file).join(', ')}`,
+          }))
+          return
+        }
+
+        for (const tc of trueConflicts) {
+          const d = computeLineDiff(tc.edit.originalContent, tc.edit.patchedContent, 3)
+          const diffSnippet = d.lines.map((l) => `${l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}${l.text}`).join('\n').slice(0, 6000)
+          const res = await callProviderChatWithRetry({
+            kind: providerKind(prov.id, prov.baseUrl, prov.kind),
+            baseUrl: prov.baseUrl,
+            apiKey: prov.apiKey,
+            model: route.model,
+            strength: route.strength,
+            systemPrompt: [
+              '你是精确的代码冲突融合专家。磁盘上的目标文件在 Agent 修改期间被另一任务/编辑器改动过。',
+              '请将「本轮 Agent 补丁的意图与改动」完整、无损地融合到「当前磁盘最新全文」中，保留磁盘最新代码中与本轮无关的新增改动。',
+              '严格只输出融合后的完整文件代码（不要 markdown 代码块包裹，不要任何解释文字）。',
+            ].join('\n'),
+            userPrompt: [
+              `任务目标：${activeThread.title}`,
+              `文件路径：${tc.edit.file}`,
+              `\n[本轮补丁 Diff 意图]\n${diffSnippet}`,
+              `\n[当前磁盘最新全文]\n${tc.diskContent.slice(0, 32000)}`,
+            ].join('\n'),
+          })
+          if (res.ok && res.content.trim()) {
+            let fused = res.content.trim()
+            if (/^```/.test(fused)) {
+              fused = fused.replace(/^```[^\n]*\n?/, '').replace(/```\s*$/, '')
+            }
+            const idx = updatedEdits.findIndex((e) => e.file === tc.edit.file)
+            if (idx >= 0) {
+              updatedEdits[idx] = {
+                ...updatedEdits[idx],
+                originalContent: tc.diskContent,
+                patchedContent: fused,
+              }
+              aiMergedCount++
+            }
+          } else {
+            failedFiles.push(tc.edit.file)
+          }
+        }
+      }
+
+      const rebuiltFiles: DiffFile[] = updatedEdits.map((e) => {
+        const d = computeLineDiff(e.originalContent, e.patchedContent)
+        const addCount = d.lines.filter((l) => l.type === 'add').length
+        const delCount = d.lines.filter((l) => l.type === 'del').length
+        return {
+          file: e.file,
+          badge: e.isNew ? `+${addCount} 新增` : `-${delCount}, +${addCount}`,
+          startLine: d.startLine,
+          lines: d.lines,
+        }
+      })
+
+      setConflictFiles(failedFiles)
+      patchThread(activeThread.id, (t) => ({
+        ...t,
+        files: rebuiltFiles,
+        fileEdits: updatedEdits,
+        sandbox: 'idle',
+        error: failedFiles.length > 0 ? `以下文件智能融合失败，请手动核对或强制覆盖：${failedFiles.join(', ')}` : undefined,
+      }))
+      if (failedFiles.length === 0) {
+        setIdeNotice({
+          ok: true,
+          msg: `已完成合并（三方无冲突 ${cleanCount} 个，AI 智能融合 ${aiMergedCount} 个），请核对最新 Diff 后点击「应用补丁」`,
+        })
+        window.setTimeout(() => setIdeNotice(null), 3500)
+      }
+    } finally {
+      setMergingConflict(false)
+    }
+  }
+
+  const rollbackThreadChanges = async () => {
+    if (!activeThread || !activeThread.applied) return
+    const rbRes = await rollbackFilePatches(activeThread.id)
     if (!rbRes.ok) {
-      patch(task.id, (r) => ({ ...r, error: `回滚失败：${rbRes.message}` }))
+      patchThread(activeThread.id, (t) => ({ ...t, error: `回滚失败：${rbRes.message}` }))
       return
     }
-    patch(task.id, (r) => ({
-      ...r,
-      error: undefined,
-      phase: 'awaiting',
+    patchThread(activeThread.id, (t) => ({
+      ...t,
+      applied: false,
       verified: false,
       sandbox: 'idle',
       committedHash: undefined,
-      audit: [...r.audit, log('rollback', '已从备份回滚文件', `${rbRes.message} · ${new Date().toLocaleString('zh-CN', { hour12: false })}`, OPERATOR)],
-    }))
-  }
-
-  const commitTask = async (msg: string) => {
-    if (!task || !cur || cur.phase !== 'executed') return
-    const res = await gitCommitFiles(
-      task.repoPath,
-      task.fileEdits.map((e) => e.file),
-      msg,
-    )
-    if (!res.ok) {
-      patch(task.id, (r) => ({ ...r, error: `Git 提交失败：${res.message}` }))
-      return
-    }
-    patch(task.id, (r) => ({
-      ...r,
       error: undefined,
-      committedHash: res.hash,
-      audit: [...r.audit, log('verify', '已提交至 Git', `${res.hash} · ${msg}`, OPERATOR)],
+      updatedAt: now(),
     }))
   }
 
-  const toggleCheck = (cid: string) => {
-    if (!task) return
-    patch(task.id, (r) => ({ ...r, error: undefined, checks: { ...r.checks, [cid]: !r.checks[cid] } }))
-  }
-
-  const makeTaskSkill = (t: Task): Skill => ({
-    id: `sk-${t.id}`,
-    name: t.skillName,
-    desc: '由真实任务沉淀 · 可复用 SOP',
-    icon: 'zap',
-    enabled: true,
-    triggerRule: t.trigger,
-    branches: t.branch,
-    sandboxCmd: settings.defaultTestCmd,
-    maxFiles: t.files.length + 2,
-    keepAssertions: true,
-    runCount: 1,
-    lastRun: '刚刚沉淀',
-    steps: t.steps.slice(0, 4).map((s) => s.label),
-    yaml: `name: ${t.id}-sop\ntrigger: "${t.trigger}"\nsandbox_cmd: "${settings.defaultTestCmd}"`,
-    runs: [{ id: `r-${t.id}`, taskNo: t.no, title: t.crumb, status: 'passed', duration: '刚刚', time: now() }],
-  })
-
-  const toggleSaveSkill = (on: boolean) => {
-    if (!task) return
-    const skId = `sk-${task.id}`
-    patch(task.id, (r) => ({
-      ...r,
-      saved: on,
-      audit: [...r.audit, log('auto', on ? '工作流已沉淀为技能' : '已取消沉淀技能', `「${task.skillName}」`, OPERATOR)],
+  const discardThreadChanges = () => {
+    if (!activeThread || activeThread.applied) return
+    if (activeThread.worktreePath) {
+      void cleanupTaskWorktree(activeThread.repoPath, activeThread.worktreePath)
+    }
+    setConflictFiles([])
+    patchThread(activeThread.id, (t) => ({
+      ...t,
+      files: [],
+      fileEdits: [],
+      selectedFiles: undefined,
+      appliedFiles: undefined,
+      worktreePath: undefined,
+      sandbox: 'idle',
+      inspectorDismissed: true,
+      error: undefined,
     }))
-    setSkillList((list) => {
-      if (on) return list.some((s) => s.id === skId) ? list : [...list, makeTaskSkill(task)]
-      return list.filter((s) => s.id !== skId)
-    })
+    setInspectorOpen(false)
   }
 
-  const handleAddSkill = () => {
-    if (task && cur && !cur.saved) {
-      const skId = `sk-${task.id}`
-      toggleSaveSkill(true)
-      setActiveSkillId(skId)
-      setView('skill')
+  const commitThreadChanges = async (msg: string) => {
+    if (!activeThread || !activeThread.applied) return
+    const filesToCommit = activeThread.appliedFiles?.length
+      ? activeThread.appliedFiles
+      : activeThread.fileEdits.map((e) => e.file)
+    const res = await gitCommitFiles(activeThread.repoPath, filesToCommit, msg)
+    if (!res.ok) {
+      patchThread(activeThread.id, (t) => ({ ...t, error: `Git 提交失败：${res.message}` }))
       return
     }
-    const newId = `sk-custom-${Date.now()}`
-    const created: Skill = {
-      id: newId,
-      name: `自定义编码技能 ${skillList.length + 1}`,
-      desc: '自定义触发 · 本地工作区校验',
-      icon: 'zap',
-      enabled: true,
-      triggerRule: '手动触发或变更提交',
-      branches: 'main, feat/*',
-      sandboxCmd: settings.defaultTestCmd,
-      maxFiles: 5,
-      keepAssertions: true,
-      runCount: 0,
-      lastRun: '尚未运行',
-      steps: ['读取源码', '生成补丁', '本地校验', '人工确认'],
-      yaml: `name: custom-skill\nsandbox_cmd: "${settings.defaultTestCmd}"\napproval_level: ${settings.securityLevel}`,
-      runs: [],
-    }
-    setSkillList((list) => [...list, created])
-    setActiveSkillId(newId)
-    setView('skill')
+    patchThread(activeThread.id, (t) => ({ ...t, committedHash: res.hash, error: undefined }))
   }
 
   const handleOpenIde = async (repoPath: string, file: string, line: number) => {
@@ -520,52 +1257,34 @@ export default function App() {
     window.setTimeout(() => setIdeNotice(null), 3500)
   }
 
-  const ask = async (q: string) => {
-    if (!task) return
-    const route = settings.routes.review
-    const prov = settings.providers.find((p) => p.id === route.providerId && p.enabled)
-    const fallbackRoute = settings.routes.coding
-    const fallbackProv = settings.providers.find((p) => p.id === fallbackRoute.providerId && p.enabled)
-    const useProv = prov && route.model && (prov.isLocal || prov.apiKey) ? prov : fallbackProv
-    const useModel = useProv === prov ? route.model : fallbackRoute.model
-
-    if (!useProv || !useModel || (!useProv.isLocal && !useProv.apiKey.trim())) {
-      patch(task.id, (r) => ({
-        ...r,
-        notes: [...r.notes, { id: uid(), q, a: '请先在「设置中心 → 模型与引擎」配置好模型供应商与 Key 后再向 Agent 追问。' }],
-      }))
-      return
+  // Skills management
+  const activeSkill = skillList.find((s) => s.id === activeSkillId) ?? skillList[0]
+  const handleAddSkill = () => {
+    const newId = `sk-custom-${Date.now()}`
+    const created: Skill = {
+      id: newId,
+      name: `自定义编码技能 ${skillList.length + 1}`,
+      desc: '可通过输入框 / 唤起的复用指令模板',
+      icon: 'zap',
+      enabled: true,
+      agentId: 'feature' as AgentKindId,
+      promptTemplate: '请结合当前代码上下文，按最小改动原则实现需求并跑一次类型校验。',
+      constraints: '修改保持最小作用域；涉及公共类型时同步检查调用方。',
+      sandboxCmd: settings.defaultTestCmd,
+      maxFiles: 5,
+      keepAssertions: true,
+      debate: false,
+      runCount: 0,
+      lastRun: '尚未复用',
+      runs: [],
     }
-
-    const noteId = uid()
-    patch(task.id, (r) => ({ ...r, notes: [...r.notes, { id: noteId, q, a: `正在向 ${useProv.name} / ${useModel} 追问…` }] }))
-    const diffSummary = task.files.map((f) => `${f.file}:\n${f.lines.map((l) => `${l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '} ${l.text}`).join('\n')}`).join('\n\n')
-    const res = await callProviderChat({
-      kind: providerKind(useProv.id, useProv.baseUrl, useProv.kind),
-      baseUrl: useProv.baseUrl,
-      apiKey: useProv.apiKey,
-      model: useModel,
-      strength: route.strength,
-      systemPrompt: '你是代码审查助手，用简洁中文直接回答开发者关于当前补丁的追问（不超过120字）。',
-      userPrompt: `任务：${task.title}\n结论：${task.approval.conclusion}\nDiff：\n${diffSummary.slice(0, 4000)}\n\n开发者追问：${q}`,
-    })
-    patch(task.id, (r) => ({
-      ...r,
-      notes: r.notes.map((n) => (n.id === noteId ? { ...n, a: res.ok ? res.content.trim() : `请求失败：${res.message}` } : n)),
-    }))
+    setSkillList((list) => [...list, created])
+    setActiveSkillId(newId)
+    setView('skill')
   }
 
-  const activeSkill = skillList.find((s) => s.id === activeSkillId) ?? skillList[0]
-
   const updateSkill = (id: string, p: Partial<Skill>) => {
-    setSkillList((list) =>
-      list.map((s) => {
-        if (s.id !== id) return s
-        const next = { ...s, ...p }
-        next.yaml = `name: ${next.id}\non:\n  branches: [${next.branches}]\nsandbox:\n  cmd: "${next.sandboxCmd}"\nguardrails:\n  max_files: ${next.maxFiles}\n  forbid_relaxed_assertions: ${next.keepAssertions}`
-        return next
-      }),
-    )
+    setSkillList((list) => list.map((s) => (s.id === id ? { ...s, ...p } : s)))
   }
 
   const deleteSkill = (id: string) => {
@@ -574,40 +1293,336 @@ export default function App() {
       if (activeSkillId === id && rest[0]) setActiveSkillId(rest[0].id)
       return rest
     })
-    if (id.startsWith('sk-')) {
-      const tid = id.replace(/^sk-/, '')
-      if (rt[tid]) patch(tid, (r) => ({ ...r, saved: false }))
-    }
-    setView('home')
+    setView('chat')
   }
 
-  const testRunSkill = async (id: string) => {
-    const sk = skillList.find((s) => s.id === id)
-    if (!sk || !activeRepo) return
-    const res = await runRepoCommand(activeRepo.path, sk.sandboxCmd)
-    setSkillList((list) =>
-      list.map((s) =>
-        s.id === id
-          ? {
-              ...s,
-              runCount: s.runCount + 1,
-              lastRun: `${res.ok ? '通过' : '失败'} (${res.durationMs}ms)`,
-              runs: [
-                {
-                  id: uid(),
-                  taskNo: activeRepo.name,
-                  title: res.ok ? `${sk.sandboxCmd} 执行通过` : `${sk.sandboxCmd} 返回退出码 ${res.exitCode}`,
-                  status: res.ok ? 'passed' : 'failed',
-                  duration: `${res.durationMs}ms`,
-                  time: now(),
-                },
-                ...s.runs,
-              ],
-            }
-          : s,
-      ),
+  const testSkillCommand = async (cmd: string) => {
+    if (!activeRepo) return { ok: false, exitCode: -1, durationMs: 0, output: '未接入本地项目' }
+    const res = await runRepoCommand(activeRepo.path, cmd)
+    return { ok: res.ok, exitCode: res.exitCode, durationMs: res.durationMs, output: (res.stderr || res.stdout).trim() }
+  }
+
+  const refineSkillWithAi = async (sk: Skill, extraReq: string): Promise<{ ok: boolean; message: string; patch?: Partial<Skill> }> => {
+    const route = settings.routes.coding
+    const prov = settings.providers.find((p) => p.id === route.providerId && p.enabled)
+    if (!prov || !route.model || (!prov.isLocal && !prov.apiKey.trim())) {
+      return { ok: false, message: '请先在「设置中心 → 模型与引擎」配置主力模型与 Key 后再润色技能。' }
+    }
+    const res = await callProviderChatWithRetry({
+      kind: providerKind(prov.id, prov.baseUrl, prov.kind),
+      baseUrl: prov.baseUrl,
+      apiKey: prov.apiKey,
+      model: route.model,
+      strength: route.strength,
+      systemPrompt: '你是编码工作流架构师。根据用户的补充要求，优化技能的指令模板与编码红线。严格只输出 JSON：{"promptTemplate":"...","constraints":"..."}',
+      userPrompt: `技能名：${sk.name}\n当前指令模板：${sk.promptTemplate}\n当前编码红线：${sk.constraints}\n\n用户补充要求：${extraReq}`,
+    })
+    if (!res.ok) return { ok: false, message: `请求模型失败：${res.message}` }
+    const cleaned = res.content.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim()
+    const s = cleaned.indexOf('{')
+    const e = cleaned.lastIndexOf('}')
+    try {
+      const parsed = JSON.parse(s >= 0 && e > s ? cleaned.slice(s, e + 1) : cleaned) as { promptTemplate?: string; constraints?: string }
+      if (!parsed.promptTemplate && !parsed.constraints) return { ok: false, message: '模型未返回有效模板字段' }
+      return {
+        ok: true,
+        message: '已更新',
+        patch: {
+          ...(parsed.promptTemplate ? { promptTemplate: parsed.promptTemplate } : {}),
+          ...(parsed.constraints ? { constraints: parsed.constraints } : {}),
+        },
+      }
+    } catch {
+      return { ok: false, message: `模型返回格式非 JSON：${res.content.slice(0, 120)}` }
+    }
+  }
+
+  const retryLastTurn = (thread: AgentThread) => {
+    if (runningMap[thread.id]) return
+    const threadRepo = repos.find((r) => r.path === thread.repoPath) ?? activeRepo
+    if (!threadRepo) return
+    const lastUserIdx = [...thread.messages].reverse().findIndex((m) => m.role === 'user')
+    if (lastUserIdx < 0) return
+    const userIdx = thread.messages.length - 1 - lastUserIdx
+    const userTurn = thread.messages[userIdx]
+    const priorTurns = thread.messages.slice(0, userIdx)
+    const trimmedMsgs = thread.messages.slice(0, userIdx + 1)
+    const usedSkill = userTurn.skillName ? skillList.find((s) => s.name === userTurn.skillName) : undefined
+    openedInspectorInRunRef.current.delete(thread.id)
+    patchThread(thread.id, (t) => ({
+      ...t,
+      messages: trimmedMsgs,
+      error: undefined,
+      activeRunCheckpoint: undefined,
+    }))
+    void executeLoopTurn(
+      thread.id,
+      threadRepo,
+      thread.title,
+      {
+        threadId: thread.id,
+        repo: threadRepo,
+        settings,
+        writeMode: thread.writeMode,
+        alignMode: Boolean(thread.alignFirst),
+        priorTurns,
+        userInput: userTurn.content,
+        mentionedFiles: userTurn.mentionedFiles ?? [],
+        existingEdits: thread.fileEdits,
+        approvedCommands: thread.approvedCommands,
+        skill: usedSkill,
+      },
+      usedSkill,
     )
   }
+
+  // Isolate uncaught runtime errors & Vite HMR compile errors while keeping Agent tasks alive
+  useEffect(() => {
+    const onWinError = (ev: ErrorEvent) => {
+      if (ev.message) setUiFault(ev.message)
+    }
+    const onRejection = (ev: PromiseRejectionEvent) => {
+      const msg = ev.reason instanceof Error ? ev.reason.message : String(ev.reason ?? '')
+      if (msg && !/AbortError|请求已取消/i.test(msg)) setUiFault(msg)
+    }
+    window.addEventListener('error', onWinError)
+    window.addEventListener('unhandledrejection', onRejection)
+    const hot = (import.meta as unknown as {
+      hot?: {
+        on: (ev: string, cb: (p: { err?: { message?: string } }) => void) => void
+        off: (ev: string, cb: (p: { err?: { message?: string } }) => void) => void
+      }
+    }).hot
+    const onViteErr = (payload: { err?: { message?: string } }) => {
+      const m = payload?.err?.message
+      if (m) setUiFault(`Vite 热更新编译异常（后台 Agent 任务未中断）：${m}`)
+    }
+    hot?.on('vite:error', onViteErr)
+    return () => {
+      window.removeEventListener('error', onWinError)
+      window.removeEventListener('unhandledrejection', onRejection)
+      hot?.off('vite:error', onViteErr)
+    }
+  }, [])
+
+  // Intercept native context menu globally & open throttled desktop ContextMenu
+  useEffect(() => {
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const ts = Date.now()
+      if (ts - lastContextMenuAtRef.current < 50) return
+      lastContextMenuAtRef.current = ts
+
+      const target = e.target as HTMLElement | null
+      const snap = persistSnapshotRef.current
+      const threadEl = target?.closest<HTMLElement>('[data-thread-id]')
+      const threadId = threadEl?.dataset.threadId
+
+      if (threadId) {
+        const th = snap.threads.find((t) => t.id === threadId)
+        if (!th) return
+        setContextMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items: [
+            {
+              id: 'open',
+              label: '打开此对话',
+              icon: <MessageSquarePlus size={13} />,
+              onSelect: () => selectThread(th.id),
+            },
+            {
+              id: 'pin',
+              label: th.pinned ? '取消置顶' : '置顶对话',
+              icon: th.pinned ? <PinOff size={13} /> : <Pin size={13} />,
+              onSelect: () => togglePinThread(th.id),
+            },
+            {
+              id: 'rename',
+              label: '重命名对话',
+              icon: <Pencil size={13} />,
+              onSelect: () => setRenameModal({ id: th.id, title: th.title || '新对话' }),
+            },
+            {
+              id: 'share',
+              label: '分享 / 导出对话',
+              icon: <Share2 size={13} />,
+              onSelect: () => setShareThreadId(th.id),
+              dividerAfter: true,
+            },
+            {
+              id: 'archive',
+              label: th.archived ? '还原到列表' : '归档对话',
+              icon: th.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />,
+              onSelect: () => archiveThread(th.id, !th.archived),
+            },
+            {
+              id: 'delete',
+              label: '删除对话',
+              icon: <Trash2 size={13} />,
+              danger: true,
+              onSelect: () => deleteThread(th.id),
+            },
+          ],
+        })
+        return
+      }
+
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+        const start = target.selectionStart ?? 0
+        const end = target.selectionEnd ?? 0
+        const hasSel = end > start
+        const selected = hasSel ? target.value.slice(start, end) : ''
+        const canEdit = !target.readOnly && !target.disabled
+        setContextMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items: [
+            {
+              id: 'cut',
+              label: '剪切',
+              icon: <Scissors size={13} />,
+              disabled: !hasSel || !canEdit,
+              onSelect: () => {
+                void copyTextToClipboard(selected)
+                target.setRangeText('', start, end, 'end')
+                target.dispatchEvent(new Event('input', { bubbles: true }))
+              },
+            },
+            {
+              id: 'copy',
+              label: '复制',
+              icon: <Copy size={13} />,
+              disabled: !hasSel,
+              onSelect: () => void copyTextToClipboard(selected),
+            },
+            {
+              id: 'paste',
+              label: '粘贴',
+              icon: <Quote size={13} />,
+              disabled: !canEdit,
+              onSelect: () => {
+                void navigator.clipboard?.readText?.().then((txt) => {
+                  if (!txt) return
+                  target.focus()
+                  target.setRangeText(txt, start, end, 'end')
+                  target.dispatchEvent(new Event('input', { bubbles: true }))
+                }).catch(() => undefined)
+              },
+              dividerAfter: true,
+            },
+            {
+              id: 'select-all',
+              label: '全选',
+              shortcut: '⌘A',
+              onSelect: () => {
+                target.focus()
+                target.select()
+              },
+            },
+          ],
+        })
+        return
+      }
+
+      const selText = window.getSelection()?.toString().trim() ?? ''
+      if (selText) {
+        setContextMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items: [
+            {
+              id: 'copy-sel',
+              label: '复制选中内容',
+              icon: <Copy size={13} />,
+              onSelect: () => void copyTextToClipboard(selText),
+            },
+            {
+              id: 'quote-sel',
+              label: '引用到当前对话输入框',
+              icon: <Quote size={13} />,
+              onSelect: () => {
+                setView('chat')
+                setQuoteSeed({ id: Date.now(), text: selText.slice(0, 1200) })
+              },
+              dividerAfter: true,
+            },
+            {
+              id: 'new-thread',
+              label: '新建自然语言对话',
+              icon: <MessageSquarePlus size={13} />,
+              onSelect: createNewThread,
+            },
+          ],
+        })
+        return
+      }
+
+      const curThread = snap.threads.find((t) => t.id === snap.activeThreadId)
+      const curRepo = snap.repos.find((r) => r.id === snap.activeRepoId) ?? snap.repos[0]
+      setContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        items: [
+          {
+            id: 'new',
+            label: '新建对话',
+            icon: <MessageSquarePlus size={13} />,
+            shortcut: '⌘N',
+            onSelect: createNewThread,
+          },
+          {
+            id: 'inspector',
+            label: inspectorOpen ? '收起变更审查台' : '展开变更审查台',
+            icon: <PanelRightOpen size={13} />,
+            onSelect: toggleInspector,
+          },
+          ...(curThread
+            ? [
+                {
+                  id: 'share-cur',
+                  label: '分享 / 导出当前对话',
+                  icon: <Share2 size={13} />,
+                  onSelect: () => setShareThreadId(curThread.id),
+                },
+              ]
+            : []),
+          {
+            id: 'cmd',
+            label: '全局命令面板',
+            icon: <Command size={13} />,
+            shortcut: '⌘K',
+            onSelect: () => setPaletteOpen(true),
+            dividerAfter: true,
+          },
+          ...(curRepo
+            ? [
+                {
+                  id: 'copy-repo',
+                  label: `复制项目路径 (${curRepo.name})`,
+                  icon: <Copy size={13} />,
+                  onSelect: () => {
+                    void copyTextToClipboard(curRepo.path)
+                    setIdeNotice({ ok: true, msg: `已复制项目路径：${curRepo.path}` })
+                    window.setTimeout(() => setIdeNotice(null), 2200)
+                  },
+                },
+              ]
+            : []),
+          {
+            id: 'settings',
+            label: '打开设置中心',
+            icon: <Settings size={13} />,
+            onSelect: () => setView('settings'),
+          },
+        ],
+      })
+    }
+
+    window.addEventListener('contextmenu', handleContextMenu, true)
+    return () => window.removeEventListener('contextmenu', handleContextMenu, true)
+  }, [inspectorOpen, activeThreadId])
 
   const completeOnboarding = (repo: Omit<RepoItem, 'id'>, level: SecurityLevel) => {
     const newId = uid()
@@ -622,12 +1637,12 @@ export default function App() {
     setNotifications((n) => [
       {
         id: uid(),
-        time: '刚刚',
+        time: now(),
         repo: repo.name,
         title: `已接入本地项目 ${repo.name}`,
         desc: repo.hasGit
-          ? `分支 ${repo.branch} 已就绪，可运行常驻代理进行开发、修复与审查。`
-          : `已以无 Git 普通目录模式接入，可读取文件并由模型生成补丁。`,
+          ? `分支 ${repo.branch} 已就绪，可直接用自然语言向 Agent 下达开发或排查任务。`
+          : '已以无 Git 普通目录模式接入，可读取文件并生成/应用补丁。',
         kind: 'success',
         unread: true,
       },
@@ -645,63 +1660,100 @@ export default function App() {
 
   const resetAll = () => {
     void clearSharedState()
-    setTaskList([])
-    setRt({})
+    const fresh = makeBlankThread()
+    setThreads([fresh])
+    setActiveThreadId(fresh.id)
     setRepos(initRepos)
     setActiveRepoId('')
     setSkillList(baseSkills)
     setActiveSkillId(baseSkills[0]?.id ?? '')
     setSettings(defaultSettings)
     setNotifications(initialNotifications)
-    setSelectedAgentId('feature')
     setWatchActive(false)
-    setView('home')
+    setInspectorOpen(false)
+    setView('chat')
     setSavedAt(now())
   }
 
+  // Derive global audit entries from thread tool traces & edits for NotificationsDrawer export
   const globalAudit = useMemo(
-    () => taskList.flatMap((t) => (rt[t.id]?.audit ?? []).map((logItem) => ({ taskNo: t.no, log: logItem }))).reverse(),
-    [taskList, rt],
+    () =>
+      threads
+        .flatMap((th) =>
+          th.messages.flatMap((m) =>
+            (m.traces ?? []).map((tr) => ({
+              taskNo: th.title.slice(0, 14) || '对话',
+              log: {
+                id: tr.id,
+                time: m.time || th.updatedAt,
+                kind: (tr.status === 'error' ? 'rollback' : tr.tool === 'sandbox_verify' ? 'sandbox' : 'auto') as AuditKind,
+                title: tr.label,
+                desc: tr.detail,
+                actor: th.repoName || 'Agent',
+              },
+            })),
+          ),
+        )
+        .reverse(),
+    [threads],
   )
 
-  const steps = task && cur ? deriveSteps(task.steps, cur) : []
-  const status = task && cur
-    ? (cur.phase === 'executed' ? (cur.verified ? 'done' : 'running') : cur.sandbox === 'running' ? 'running' : 'pending')
+  const runningThreadIds = Object.keys(runningMap)
+  const isCurrentRunning = Boolean(activeThread && runningMap[activeThread.id])
+  const threadStatus = activeThread
+    ? isCurrentRunning || activeThread.sandbox === 'running'
+      ? 'running'
+      : activeThread.applied
+        ? 'done'
+        : activeThread.files.length > 0
+          ? 'pending'
+          : 'done'
     : 'done'
-  const removeTask = (id: string) => {
-    setTaskList((list) => list.filter((t) => t.id !== id))
-    setRt((prev) => {
-      const copy = { ...prev }
-      delete copy[id]
-      return copy
-    })
-  }
 
-  const pendingCount = taskList.filter((t) => rt[t.id]?.phase === 'awaiting' && rt[t.id]?.sandbox !== 'running').length
-  const runningCount = runningJobs.length + taskList.filter((t) => rt[t.id]?.sandbox === 'running' || (rt[t.id]?.phase === 'executed' && !rt[t.id]?.verified)).length
-  const activeAgentJob = runningJobs.find((j) => j.agentId === activeAgent.id)
+  const codingRoute = settings.routes.coding
+  const codingProv = settings.providers.find((p) => p.id === codingRoute.providerId && p.enabled)
+  const codingModelReady = Boolean(codingProv && codingRoute.model && (codingProv.isLocal || codingProv.apiKey.trim()))
+
+  const threadRepo = activeThread ? repos.find((r) => r.path === activeThread.repoPath) ?? activeRepo : activeRepo
+  const concurrentConflicts = useMemo(() => {
+    if (!activeThread || activeThread.files.length === 0) return []
+    const myFiles = new Set(activeThread.files.map((f) => f.file))
+    const out: { file: string; threadTitle: string }[] = []
+    for (const other of threads) {
+      if (other.id === activeThread.id || other.archived) continue
+      if (other.repoPath !== activeThread.repoPath) continue
+      if (!runningMap[other.id] && other.applied) continue
+      for (const f of other.files) {
+        if (myFiles.has(f.file)) {
+          out.push({ file: f.file, threadTitle: other.title || '未命名对话' })
+        }
+      }
+    }
+    return out
+  }, [activeThread, threads, runningMap])
   const unreadCount = notifications.filter((n) => n.unread).length
-  const taskRepo = task ? repos.find((r) => r.path === task.repoPath) ?? activeRepo : activeRepo
 
   return (
     <div className="h-full flex flex-col bg-white text-slate-800">
       <TopBar
         view={view}
-        task={task}
-        activeAgent={activeAgent}
+        activeThread={activeThread}
         activeSkill={activeSkill}
-        status={status}
-        agents={initAgents}
+        status={threadStatus}
+        threads={threads}
+        skills={skillList}
         repos={repos}
         activeRepoId={activeRepoId}
-        onPickRepo={(rid) => { setActiveRepoId(rid); setForceLaunchpad(false) }}
+        onPickRepo={(rid) => setActiveRepoId(rid)}
         onOpenOnboarding={() => setOnboardingOpen(true)}
         open={paletteOpen}
         setOpen={setPaletteOpen}
-        onPickAgent={(aid) => { setSelectedAgentId(aid); setForceLaunchpad(false); setView('task') }}
+        onNewThread={createNewThread}
+        onPickThread={selectThread}
+        onPickSkill={(sid) => { setActiveSkillId(sid); setView('skill') }}
         onNavigate={setView}
-        onRunTests={() => void runSandbox()}
-        onApprove={() => void approve()}
+        onRunTests={() => void runThreadSandbox()}
+        onApprove={() => void approveThreadChanges()}
         unreadCount={unreadCount}
         onOpenNotify={() => setNotifyOpen(true)}
         ideName={settings.ide}
@@ -713,13 +1765,12 @@ export default function App() {
           setWatchActive((v) => !v)
         }}
         onOpenIde={(file, line) => {
-          if (task) void handleOpenIde(task.repoPath, file, line)
+          if (activeThread) void handleOpenIde(activeThread.repoPath, file, line)
         }}
+        onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
       />
-
-      <div className="shrink-0 flex justify-end border-b border-slate-100 px-4 py-1.5">
-        <AuditExportButton entries={globalAudit} />
-      </div>
 
       {ideNotice && (
         <div className={`fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg shadow-lg text-xs border fade-up ${ideNotice.ok ? 'bg-slate-900 text-white border-slate-800' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
@@ -727,134 +1778,249 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex-1 flex min-h-0">
-        <LeftSidebar
-          view={view}
-          onNavigate={setView}
-          agents={initAgents.map((a) => ({
-            ...a,
-            desc: activeRepo ? `${activeRepo.name} · 点击运行` : a.desc,
-            lastActive: syncTick > 0 ? '刚刚同步' : activeRepo ? '就绪' : a.lastActive,
-            status: activeRepo ? 'running' : 'idle',
-          }))}
-          activeTaskId={activeAgent.taskId}
-          runningCount={runningCount}
-          pendingCount={pendingCount}
-          onSelectAgent={(aid) => { setSelectedAgentId(aid); setForceLaunchpad(false); setLaunchError(''); setView('task') }}
-          onRefreshAgents={() => setSyncTick((x) => x + 1)}
-          skills={skillList}
-          activeSkillId={activeSkill?.id ?? ''}
-          onSelectSkill={(sid) => { setActiveSkillId(sid); setView('skill') }}
-          onAddSkill={handleAddSkill}
-        />
+      {uiFault && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-[min(92vw,420px)] rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 shadow-lg text-xs text-amber-900 space-y-2 fade-up">
+          <div className="flex items-start gap-2">
+            <AlertTriangle size={14} className="text-amber-600 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1 break-words">{uiFault}</div>
+            <button type="button" onClick={() => setUiFault(null)} aria-label="忽略异常" className="text-amber-600 hover:text-amber-900">
+              <X size={13} />
+            </button>
+          </div>
+          {activeThread && !isCurrentRunning && threadRepo && (
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const errText = uiFault
+                  setUiFault(null)
+                  setView('chat')
+                  void sendMessageToThread(activeThread, {
+                    text: `前端出现以下报错，请帮我排查并修复（不要影响现有功能）：\n${errText}`,
+                    mentionedFiles: [],
+                  })
+                }}
+                className="h-6 px-2.5 rounded-md bg-slate-900 text-white text-[11px] hover:bg-slate-700"
+              >
+                让当前 Agent 排查修复
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
-        {view === 'home' && (
-          <HomeView
-            tasks={taskList}
-            runningJobs={runningJobs}
-            runtime={rt}
-            agents={initAgents}
-            repos={repos}
-            skillsCount={skillList.length}
-            onOpenTask={(tid) => { setSelectedAgentId(tid); setForceLaunchpad(false); setView('task') }}
-            onRemoveTask={removeTask}
-            onOpenOnboarding={() => setOnboardingOpen(true)}
-            onOpenSettings={() => setView('settings')}
+      <div className="flex-1 flex min-h-0 relative overflow-hidden">
+        {mobileSidebarOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-slate-900/25 md:hidden"
+            onClick={() => setMobileSidebarOpen(false)}
           />
         )}
+        <ErrorBoundary name="左侧对话导航" runningCount={runningThreadIds.length} resetKey={activeThread?.id}>
+          <ThreadSidebar
+            view={view}
+            threads={threads}
+            repos={repos}
+            activeThreadId={activeThread?.id ?? ''}
+            runningThreadIds={runningThreadIds}
+            skills={skillList}
+            activeSkillId={activeSkill?.id ?? ''}
+            collapsed={sidebarCollapsed}
+            mobileOpen={mobileSidebarOpen}
+            onCloseMobile={() => setMobileSidebarOpen(false)}
+            onNewThread={createNewThread}
+            onNewThreadForRepo={createNewThreadForRepo}
+            onSelectThread={selectThread}
+            onDeleteThread={deleteThread}
+            onArchiveThread={archiveThread}
+            onTogglePinThread={togglePinThread}
+            onRenameThread={renameThread}
+            onShareThread={(tid) => setShareThreadId(tid)}
+            onSelectSkill={(sid) => { setActiveSkillId(sid); setView('skill') }}
+            onAddSkill={handleAddSkill}
+            onOpenSettings={() => setView('settings')}
+            onOpenOnboarding={() => setOnboardingOpen(true)}
+          />
+        </ErrorBoundary>
 
-        {view === 'task' && (
-          task && cur ? (
-            <>
-              <main className="flex-1 min-w-0 overflow-y-auto bg-white">
-                <div key={task.id} className="max-w-[760px] mx-auto px-7 py-6 space-y-5 fade-up">
-                  <TaskHeader task={task} status={status} onNewScan={() => { setForceLaunchpad(true); setLaunchError('') }} />
-                  <AgentPipeline steps={steps} />
-                  <DiffViewer
-                    files={task.files}
-                    fontSize={settings.fontSize}
-                    variants={task.variants}
-                    activeVariantIdx={task.activeVariantIdx ?? 0}
-                    onSelectVariant={selectVariant}
-                    onOpenIde={(file, line) => void handleOpenIde(task.repoPath, file, line)}
-                    ideName={settings.ide}
-                  />
-                  <ApprovalCard
-                    data={task.approval}
-                    checks={cur.checks}
-                    onToggle={toggleCheck}
-                    phase={cur.phase}
-                    verified={cur.verified}
-                    sandbox={cur.sandbox}
-                    error={cur.error}
-                    hasGit={Boolean(taskRepo?.hasGit)}
-                    defaultCommitMsg={`${task.agentId === 'feature' ? 'feat' : task.agentId === 'ci' ? 'fix' : 'chore'}: ${task.title}`}
-                    committedHash={cur.committedHash}
-                    onSandbox={() => void runSandbox()}
-                    onApprove={() => void approve()}
-                    onRollback={() => void rollback()}
-                    onCommit={commitTask}
-                  />
-                </div>
-              </main>
-              <AuditPanel
-                phase={cur.phase}
-                verified={cur.verified}
-                skillName={task.skillName}
-                audit={cur.audit}
-                saved={cur.saved}
-                onToggleSave={toggleSaveSkill}
-                notes={cur.notes}
-                onAsk={(q) => void ask(q)}
-                taskKey={task.id}
-                securityLevel={settings.securityLevel}
+        {view === 'chat' && activeThread && (
+          <>
+            <ErrorBoundary name="对话主画布" runningCount={runningThreadIds.length} resetKey={activeThread.id}>
+              <ChatThreadView
+                thread={activeThread}
+                repo={threadRepo}
+                repos={repos}
+                settings={settings}
+                skills={skillList}
+                prefillSkillId={prefillSkillId}
+                running={isCurrentRunning}
+                liveTraces={runningMap[activeThread.id] ?? []}
+                inspectorOpen={inspectorOpen}
+                concurrentConflicts={concurrentConflicts}
+                onToggleInspector={toggleInspector}
+                onOpenFiles={openFiles}
+                onOpenReview={openReview}
+                onAssignRepo={(rid) => assignThreadRepo(activeThread.id, rid)}
+                onToggleWorktreeIsolated={() =>
+                  patchThread(activeThread.id, (t) => ({ ...t, worktreeIsolated: !t.worktreeIsolated }))
+                }
+                onToggleMultiAgent={() =>
+                  patchThread(activeThread.id, (t) => ({ ...t, multiAgent: !t.multiAgent }))
+                }
+                onCompactContext={() => handleCompactContext(activeThread.id)}
+                onHandoverNewThread={() => handleHandoverNewThread(activeThread)}
+                onChangeWriteMode={(mode) => patchThread(activeThread.id, (t) => ({ ...t, writeMode: mode }))}
+                onToggleAlignFirst={() => patchThread(activeThread.id, (t) => ({ ...t, alignFirst: !t.alignFirst }))}
+                onSend={(p) => void sendMessageToThread(activeThread, p)}
+                onCancel={() => cancelThreadRun(activeThread.id)}
+                onResolveCommand={(ok) => void resolvePendingCommand(activeThread, ok)}
+                onResolveAlignment={(reply, start) => void resolvePendingAlignment(activeThread, reply, start)}
+                onResumeCheckpoint={() => void resumeFromCheckpoint(activeThread)}
+                onDiscardCheckpoint={() => patchThread(activeThread.id, (t) => ({ ...t, activeRunCheckpoint: undefined }))}
+                onShareThread={() => setShareThreadId(activeThread.id)}
+                onArchiveThread={() => archiveThread(activeThread.id, !activeThread.archived)}
+                onDeleteThread={() => deleteThread(activeThread.id)}
+                onTogglePinThread={() => togglePinThread(activeThread.id)}
+                onRenameThread={() => setRenameModal({ id: activeThread.id, title: activeThread.title || '新对话' })}
+                onRetryLast={() => retryLastTurn(activeThread)}
+                quoteSeed={quoteSeed}
+                handoverSeed={handoverSeed}
+                mentionSeed={mentionSeed}
+                onClearPrefillSkill={() => setPrefillSkillId('')}
+                onOpenSettings={() => setView('settings')}
+                onOpenOnboarding={() => setOnboardingOpen(true)}
               />
-            </>
-          ) : (
-            <TaskLaunchpad
-              agent={activeAgent}
-              repo={activeRepo}
-              settings={settings}
-              running={Boolean(activeAgentJob)}
-              progressMsg={activeAgentJob?.progress ?? ''}
-              errorMsg={launchError}
-              onOpenOnboarding={() => setOnboardingOpen(true)}
-              onOpenSettings={() => setView('settings')}
-              onLaunch={(p) => void launchAgentTask(p)}
-            />
-          )
+            </ErrorBoundary>
+            {inspectorOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-30 bg-slate-900/20 lg:hidden"
+                  onClick={closeInspector}
+                />
+                <ErrorBoundary name="变更审查台" runningCount={runningThreadIds.length} resetKey={activeThread.id}>
+                  <ChangesInspector
+                    thread={activeThread}
+                    activeTab={inspectorTab}
+                    onChangeTab={setInspectorTab}
+                    onMentionFile={(file) => setMentionSeed({ id: Date.now(), file })}
+                    fontSize={settings.fontSize}
+                    ideName={settings.ide}
+                    hasGit={Boolean(threadRepo?.hasGit)}
+                    concurrentConflicts={concurrentConflicts}
+                    conflictFiles={conflictFiles}
+                    onClose={closeInspector}
+                    onOpenIde={(file, line) => void handleOpenIde(activeThread.repoPath, file, line)}
+                    onToggleFile={toggleThreadFile}
+                    onSandbox={() => void runThreadSandbox()}
+                    onApprove={() => void approveThreadChanges(false)}
+                    onForceApprove={() => void approveThreadChanges(true)}
+                    onSmartMerge={() => void smartMergeConflicts()}
+                    mergingConflict={mergingConflict}
+                    onRollback={() => void rollbackThreadChanges()}
+                    onDiscard={discardThreadChanges}
+                    onCommit={commitThreadChanges}
+                    onGoRepoSettings={() => setView('settings')}
+                  />
+                </ErrorBoundary>
+              </>
+            )}
+          </>
         )}
 
         {view === 'skill' && activeSkill && (
-          <SkillView
-            skill={activeSkill}
-            securityLevel={settings.securityLevel}
-            savedAt={savedAt}
-            onUpdate={updateSkill}
-            onDelete={deleteSkill}
-            onTestRun={(id) => void testRunSkill(id)}
-          />
+          <ErrorBoundary name="技能配置视图" runningCount={runningThreadIds.length} resetKey={activeSkill.id}>
+            <SkillView
+              skill={activeSkill}
+              securityLevel={settings.securityLevel}
+              savedAt={savedAt}
+              hasRepo={Boolean(activeRepo)}
+              modelReady={codingModelReady}
+              onUpdate={updateSkill}
+              onDelete={deleteSkill}
+              onUseSkill={(sk) => {
+                setPrefillSkillId(sk.id)
+                createNewThread()
+              }}
+              onTestCommand={testSkillCommand}
+              onRefineWithAi={refineSkillWithAi}
+            />
+          </ErrorBoundary>
         )}
 
         {view === 'settings' && (
-          <SettingsView
-            settings={settings}
-            savedAt={savedAt}
-            onSaveNow={persistNow}
-            onResetAll={resetAll}
-            onChange={(p) => setSettings((s) => ({ ...s, ...(typeof p === 'function' ? p(s) : p) }))}
-            repos={repos}
-            onRemoveRepo={removeRepo}
-            onOpenOnboarding={() => setOnboardingOpen(true)}
-          />
+          <ErrorBoundary name="设置中心" runningCount={runningThreadIds.length}>
+            <SettingsView
+              settings={settings}
+              skills={skillList}
+              savedAt={savedAt}
+              onSaveNow={persistNow}
+              onResetAll={resetAll}
+              onChange={(p) => setSettings((s) => ({ ...s, ...(typeof p === 'function' ? p(s) : p) }))}
+              onUpdateSkills={setSkillList}
+              repos={repos}
+              onRemoveRepo={removeRepo}
+              onOpenOnboarding={() => setOnboardingOpen(true)}
+            />
+          </ErrorBoundary>
         )}
       </div>
+
+      {shareThreadId && (() => {
+        const target = threads.find((t) => t.id === shareThreadId)
+        return target ? <ShareThreadModal thread={target} onClose={() => setShareThreadId(null)} /> : null
+      })()}
+
+      {renameModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/25 flex items-center justify-center p-4" onMouseDown={() => setRenameModal(null)}>
+          <div className="w-[min(92vw,380px)] rounded-2xl border border-slate-200 bg-white shadow-2xl p-4 space-y-3 fade-up" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="text-sm font-semibold text-slate-900">重命名对话</div>
+            <input
+              autoFocus
+              value={renameModal.title}
+              onChange={(e) => setRenameModal({ ...renameModal, title: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  renameThread(renameModal.id, renameModal.title)
+                  setRenameModal(null)
+                } else if (e.key === 'Escape') {
+                  setRenameModal(null)
+                }
+              }}
+              className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs text-slate-900 outline-none focus:border-slate-900"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRenameModal(null)} className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-50">
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  renameThread(renameModal.id, renameModal.title)
+                  setRenameModal(null)
+                }}
+                className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700"
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
 
       <OnboardingModal
         open={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
-        onComplete={completeOnboarding}
         defaultLevel={settings.securityLevel}
+        onComplete={completeOnboarding}
       />
 
       <NotificationsDrawer
@@ -862,7 +2028,12 @@ export default function App() {
         onClose={() => setNotifyOpen(false)}
         notifications={notifications}
         onMarkAllRead={() => setNotifications((n) => n.map((x) => ({ ...x, unread: false })))}
-        onJumpTask={(tid) => { setSelectedAgentId(tid); setForceLaunchpad(false); setView('task') }}
+        onJumpTask={(id) => {
+          if (threads.some((t) => t.id === id)) {
+            selectThread(id)
+          }
+        }}
+        onFixFromAlert={startFixFromNotification}
         globalAudit={globalAudit}
       />
     </div>

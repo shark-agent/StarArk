@@ -4,11 +4,13 @@ import type {
   DiffFile,
   EvidenceRecord,
   FileEditPayload,
+  ImageAttachment,
   PendingAlignment,
   PendingCommandApproval,
   ProviderErrorCode,
   RepoItem,
   Skill,
+  TokenUsage,
   ToolTraceItem,
   WorkbenchSettings,
   WriteMode,
@@ -25,9 +27,16 @@ import {
   searchProjectText,
 } from './desktopApi'
 import { computeLineDiff } from './diff'
-import { autoCompactLoopMessages, formatTokenCount, getModelContextLimit } from './contextManager'
+import {
+  autoCompactLoopMessages,
+  estimatePromptTokens,
+  estimateTokens,
+  formatTokenCount,
+  getModelContextLimit,
+  mergeTokenUsage,
+} from './contextManager'
 import { callProviderChatWithRetry } from './providerErrors'
-import { runControlledScouts } from './controlledScouts'
+import { runReviewer, runScoutPhase } from './subAgents'
 
 const MAX_LOOP_STEPS = 10
 
@@ -158,10 +167,12 @@ export interface AgentLoopParams {
   priorTurns: ChatTurn[]
   userInput: string
   mentionedFiles: string[]
+  images?: ImageAttachment[]
   existingEdits: FileEditPayload[]
   approvedCommands?: string[]
   worktreeIsolated?: boolean
   existingWorktreePath?: string
+  multiAgent?: boolean
   skill?: Skill
   signal?: AbortSignal
   resumeState?: {
@@ -197,6 +208,7 @@ export interface AgentLoopResult {
   unverifiedEdits?: boolean
   error?: string
   errorCode?: ProviderErrorCode
+  usage?: TokenUsage
 }
 
 export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<AgentLoopResult> {
@@ -209,10 +221,12 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     priorTurns,
     userInput,
     mentionedFiles,
+    images = [],
     existingEdits,
     approvedCommands = [],
-    worktreeIsolated = false,
+    worktreeIsolated = true,
     existingWorktreePath = '',
+    multiAgent = false,
     skill,
     signal,
     resumeState,
@@ -262,6 +276,18 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
   let editedThisTurn = resumeCheckpoint?.editedThisTurn ?? false
   let verifiedAfterLastEdit = resumeCheckpoint?.verifiedAfterLastEdit ?? false
   const evidenceList: EvidenceRecord[] = resumeCheckpoint ? [...resumeCheckpoint.evidence] : []
+  let turnUsage: TokenUsage = { inputTokens: 0, outputTokens: 0, calls: 0 }
+  const recordUsage = (
+    u: { inputTokens: number; outputTokens: number; estimated?: boolean } | undefined,
+    fallbackIn?: number,
+    fallbackOut?: number,
+  ) => {
+    if (u && (u.inputTokens > 0 || u.outputTokens > 0)) {
+      turnUsage = mergeTokenUsage(turnUsage, u)
+    } else if ((fallbackIn ?? 0) > 0 || (fallbackOut ?? 0) > 0) {
+      turnUsage = mergeTokenUsage(turnUsage, { inputTokens: fallbackIn ?? 0, outputTokens: fallbackOut ?? 0, estimated: true })
+    }
+  }
   const requireEvidence = settings.requireEvidence ?? true
   const resumeCountBase = resumeCheckpoint?.resumeCount ?? 0
 
@@ -303,16 +329,28 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     updateLastTrace({ status: 'ok', durationMs: Date.now() - t0 })
   }
 
-  if (!resumeCheckpoint && !resumeState && !resumeAlign && !alignMode && settings.collaboration?.enabled) {
-    const report = await runControlledScouts({
-      settings, execPath, userInput, edits: existingEdits, signal, newId: tid, pushTrace,
+  if (!resumeCheckpoint && !resumeState && !resumeAlign && !alignMode && multiAgent && userInput.trim()) {
+    const scout = await runScoutPhase({
+      settings,
+      execPath,
+      userInput,
+      mentionedFiles,
+      isProtected: (f) => Boolean(matchesProtected(f, settings.protectedPaths)),
+      signal,
+      newId: tid,
+      pushTrace,
       patchTrace: (id, patch) => {
         const index = traces.findIndex((trace) => trace.id === id)
         if (index >= 0) traces[index] = { ...traces[index], ...patch }
         onTraceUpdate([...traces])
       },
+      onUsage: (u) => recordUsage(u, 450, 220),
     })
-    preloadedBlock = [preloadedBlock, report].filter(Boolean).join('\n\n')
+    if (scout.report) {
+      preloadedBlock = [preloadedBlock, `[子 Agent 并行勘察汇总（共 ${scout.scouts} 路）]\n${scout.report}`]
+        .filter(Boolean)
+        .join('\n\n')
+    }
   }
 
   const skillLines = skill
@@ -361,7 +399,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
   ].join('\n')
 
   // Build multi-turn conversation messages or resume from checkpoint / pending command / alignment
-  const conv: { role: 'user' | 'assistant'; content: string }[] = resumeCheckpoint
+  const conv: { role: 'user' | 'assistant'; content: string; images?: { mimeType?: string; dataUrl?: string }[] }[] = resumeCheckpoint
     ? [...resumeCheckpoint.convMessages]
     : resumeState
       ? [...resumeState.convMessages]
@@ -429,7 +467,11 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     ]
       .filter(Boolean)
       .join('\n')
-    conv.push({ role: 'user', content: currentUserMsg })
+    conv.push({
+      role: 'user',
+      content: currentUserMsg,
+      ...(images.length > 0 ? { images: images.map((im) => ({ mimeType: im.mimeType, dataUrl: im.dataUrl })) } : {}),
+    })
   }
 
   let finalSummary = ''
@@ -438,7 +480,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
   const saveCp = () => {
     if (!onCheckpoint) return
     onCheckpoint({
-      convMessages: [...conv],
+      convMessages: conv.map((m) => ({ role: m.role, content: m.content })),
       traces: [...traces],
       skillId: skill?.id,
       editedThisTurn,
@@ -518,8 +560,11 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         autoApplied: autoAppliedThisTurn,
         error: res.message,
         errorCode: res.errorCode,
+        usage: turnUsage.calls > 0 ? turnUsage : undefined,
       }
     }
+
+    recordUsage(res.usage, estimatePromptTokens(systemPrompt, conv), estimateTokens(res.content))
 
     const rawText = res.content.trim()
     const act = parseActionJson(rawText)
@@ -833,6 +878,26 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         : '已完成本轮分析步骤。如需我继续修改代码或执行验证，请直接补充要求。'
   }
 
+  if (multiAgent && editedThisTurn && editMap.size > 0 && !alignMode && !signal?.aborted) {
+    const reviewDigest = await runReviewer({
+      settings,
+      edits: Array.from(editMap.values()),
+      userInput,
+      signal,
+      newId: tid,
+      pushTrace,
+      patchTrace: (id, patch) => {
+        const idx = traces.findIndex((x) => x.id === id)
+        if (idx >= 0) traces[idx] = { ...traces[idx], ...patch }
+        onTraceUpdate([...traces])
+      },
+      onUsage: (u) => recordUsage(u, 800, 180),
+    })
+    if (reviewDigest && !/^未发现明显问题/.test(reviewDigest)) {
+      finalSummary = `${finalSummary}\n\n### 子 Agent 交叉审查建议\n${reviewDigest}`
+    }
+  }
+
   const rebuilt = rebuildWorkspaceDiffs(editMap)
   return {
     ok: true,
@@ -842,6 +907,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     autoApplied: autoAppliedThisTurn,
     evidence: evidenceList,
     unverifiedEdits: editedThisTurn && !verifiedAfterLastEdit,
+    usage: turnUsage.calls > 0 ? turnUsage : undefined,
   }
 }
 
