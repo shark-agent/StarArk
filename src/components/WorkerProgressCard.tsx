@@ -1,0 +1,27 @@
+import { useEffect, useState } from 'react'
+import type { ToolTraceItem } from '../types/agent'
+
+const labels = { queued: '排队中', running: '运行中', completed: '已完成', failed: '失败', retrying: '重试中', cancelled: '已取消' }
+export default function WorkerProgressCard({ trace }: { trace: ToolTraceItem }) {
+  const worker = trace.worker!
+  const [now, setNow] = useState(Date.now())
+  const active = ['running', 'retrying'].includes(worker.state)
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [active])
+  const elapsed = trace.durationMs ?? (worker.startedAt ? Math.max(0, now - worker.startedAt) : 0)
+  return (
+    <article className="rounded-lg border border-slate-200 bg-white p-3 text-xs space-y-2" aria-label={trace.label}>
+      <div className="flex justify-between gap-2">
+        <strong>{trace.label}</strong>
+        <span role="status">{labels[worker.state]} · {(elapsed / 1000).toFixed(1)}s · 尝试 {worker.attempt}</span>
+      </div>
+      <progress className="w-full h-2 accent-blue-600" value={worker.progress} max={100} aria-label="子任务进度" />
+      <div className="text-slate-500 break-all">{worker.progress}% · 范围：{worker.scope.join(', ')}</div>
+      {worker.summary && <p className="whitespace-pre-wrap text-slate-700">{worker.summary}</p>}
+      {worker.error && <p className="whitespace-pre-wrap text-rose-600">{worker.error}</p>}
+    </article>
+  )
+}
