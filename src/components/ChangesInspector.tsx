@@ -80,6 +80,35 @@ export default function ChangesInspector({
   const [committing, setCommitting] = useState(false)
   const [generatingCommit, setGeneratingCommit] = useState(false)
   const [hasOpenFiles, setHasOpenFiles] = useState(false)
+  const [customWidth, setCustomWidth] = useState<number | null>(() => {
+    try {
+      const saved = Number(localStorage.getItem('starark_inspector_width'))
+      return Number.isFinite(saved) && saved >= 320 ? saved : null
+    } catch {
+      return null
+    }
+  })
+
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const asideEl = (e.currentTarget as HTMLElement).parentElement
+    const startW = asideEl ? asideEl.getBoundingClientRect().width : customWidth ?? 440
+    const onMove = (mv: MouseEvent) => {
+      const maxW = Math.min(920, Math.max(420, window.innerWidth - 360))
+      const next = Math.round(Math.min(maxW, Math.max(320, startW + (startX - mv.clientX))))
+      setCustomWidth(next)
+      try {
+        localStorage.setItem('starark_inspector_width', String(next))
+      } catch { /* ignore */ }
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   useEffect(() => {
     setCommitMsg(defaultMsg)
@@ -105,14 +134,30 @@ export default function ChangesInspector({
 
   return (
     <aside
-      className={`fixed inset-y-0 right-0 z-40 shadow-2xl lg:static lg:z-auto lg:shadow-none shrink-0 border-l border-slate-200/80 bg-white flex flex-col transition-all ${
-        wideFilesMode
-          ? 'w-[min(96vw,700px)] lg:w-[500px] xl:w-[600px] 2xl:w-[700px]'
-          : wideBrowserMode
-            ? 'w-[min(96vw,620px)] lg:w-[460px] xl:w-[540px] 2xl:w-[620px]'
-            : 'w-[min(94vw,460px)] lg:w-[360px] xl:w-[440px] 2xl:w-[520px]'
+      style={customWidth ? { width: `${customWidth}px` } : undefined}
+      className={`fixed inset-y-0 right-0 z-40 shadow-2xl lg:relative lg:z-auto lg:shadow-none shrink-0 border-l border-slate-200/80 bg-white flex flex-col ${
+        customWidth
+          ? 'max-w-[96vw]'
+          : wideFilesMode
+            ? 'w-[min(96vw,700px)] lg:w-[500px] xl:w-[600px] 2xl:w-[700px]'
+            : wideBrowserMode
+              ? 'w-[min(96vw,620px)] lg:w-[460px] xl:w-[540px] 2xl:w-[620px]'
+              : 'w-[min(94vw,460px)] lg:w-[360px] xl:w-[440px] 2xl:w-[520px]'
       }`}
     >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖拽调整右侧栏宽度"
+        onMouseDown={startResize}
+        onDoubleClick={() => {
+          setCustomWidth(null)
+          try {
+            localStorage.removeItem('starark_inspector_width')
+          } catch { /* ignore */ }
+        }}
+        className="hidden lg:block absolute inset-y-0 -left-1 w-2 cursor-col-resize z-30 hover:bg-blue-500/30 transition-colors"
+      />
       <div className="h-10 shrink-0 px-3 border-b border-slate-100 flex items-center justify-between gap-2">
         <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11.5px]">
           <button

@@ -48,7 +48,7 @@ import {
 import type { AgentThread, DiffFile, EvidenceRecord, ImageAttachment, ProviderErrorCode, RepoItem, Skill, ToolTraceItem, WorkbenchSettings, WriteMode } from '../types/agent'
 import { enhancePromptWithTerminology, type TerminologyEnhancement } from '../utils/agentLoop'
 import { computeThreadContextStats, computeUsageCost, formatCost, formatTokenCount } from '../utils/contextManager'
-import { scanProjectFiles } from '../utils/desktopApi'
+import { scanProjectFiles, setBrowserOccluded } from '../utils/desktopApi'
 import { copyTextToClipboard } from '../utils/threadShare'
 import WorkerProgressCard from './WorkerProgressCard'
 
@@ -107,6 +107,7 @@ interface Props {
   handoverSeed?: { id: number; threadId: string; text: string }
   mentionSeed?: { id: number; file: string }
   onClearPrefillSkill?: () => void
+  onChangeCodingRoute?: (patch: { providerId?: string; model?: string; strength?: 'low' | 'medium' | 'high' | 'max' }) => void
   onOpenSettings: () => void
   onOpenOnboarding: () => void
 }
@@ -355,6 +356,7 @@ export default function ChatThreadView({
   handoverSeed,
   mentionSeed,
   onClearPrefillSkill,
+  onChangeCodingRoute,
   onOpenSettings,
   onOpenOnboarding,
 }: Props) {
@@ -372,6 +374,8 @@ export default function ChatThreadView({
   const [changedOpen, setChangedOpen] = useState(false)
   const [titleMenuOpen, setTitleMenuOpen] = useState(false)
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
+  const [modelSearch, setModelSearch] = useState('')
   const [attachedImages, setAttachedImages] = useState<ImageAttachment[]>([])
   const [previewImg, setPreviewImg] = useState<ImageAttachment | null>(null)
   const [dragOver, setDragOver] = useState(false)
@@ -387,11 +391,16 @@ export default function ChatThreadView({
   }
 
   useEffect(() => {
-    if (!titleMenuOpen && !toolsMenuOpen) return
-    const close = () => { setTitleMenuOpen(false); setToolsMenuOpen(false) }
+    setBrowserOccluded('chat-popover', titleMenuOpen || toolsMenuOpen || modelMenuOpen || ctxMenuOpen)
+    return () => setBrowserOccluded('chat-popover', false)
+  }, [titleMenuOpen, toolsMenuOpen, modelMenuOpen, ctxMenuOpen])
+
+  useEffect(() => {
+    if (!titleMenuOpen && !toolsMenuOpen && !modelMenuOpen) return
+    const close = () => { setTitleMenuOpen(false); setToolsMenuOpen(false); setModelMenuOpen(false) }
     window.addEventListener('click', close)
     return () => window.removeEventListener('click', close)
-  }, [titleMenuOpen, toolsMenuOpen])
+  }, [titleMenuOpen, toolsMenuOpen, modelMenuOpen])
 
   const ctxStats = useMemo(
     () =>
@@ -1519,8 +1528,8 @@ export default function ChatThreadView({
               className="w-full px-3.5 pt-3 pb-2 bg-transparent outline-none text-[13px] leading-relaxed resize-none placeholder:text-slate-400"
             />
 
-            <div className="px-3 pb-2.5 flex items-center justify-between gap-2 relative">
-              <div className="flex items-center gap-1.5 min-w-0">
+            <div className="px-3 pb-2.5 flex flex-wrap items-center justify-between gap-2 relative">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <div className="relative">
                   <Tooltip content="引用文件 / 技能 / 术语润色 / 协作模式" side="top">
                     <button
@@ -1625,20 +1634,133 @@ export default function ChatThreadView({
                   </button>
                 </Tooltip>
 
-                <Tooltip content="切换主力模型或配置供应商" side="top">
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className={`hidden sm:inline-flex items-center gap-1 h-7 px-2 rounded-md border text-[11px] max-w-[160px] truncate transition ${
-                      modelReady
-                        ? 'border-slate-200 bg-[#FBFBFC] text-slate-600 hover:bg-slate-100'
-                        : 'border-amber-300 bg-amber-50 text-amber-800'
-                    }`}
-                  >
-                    <Cpu size={11} className="shrink-0" />
-                    <span className="font-mono truncate">{modelReady ? route.model : '配置模型'}</span>
-                  </button>
-                </Tooltip>
+                <div className="relative min-w-0">
+                  <Tooltip content="切换主力模型与推理强度" side="top">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setModelMenuOpen((v) => !v)
+                      }}
+                      className={`hidden sm:inline-flex items-center gap-1 h-7 px-2 rounded-md border text-[11px] max-w-[136px] truncate transition ${
+                        modelReady
+                          ? 'border-slate-200 bg-[#FBFBFC] text-slate-600 hover:bg-slate-100'
+                          : 'border-amber-300 bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      <Cpu size={11} className="shrink-0" />
+                      <span className="font-mono truncate">{modelReady ? route.model : '配置模型'}</span>
+                      {modelReady && (
+                        <span className="text-[9.5px] px-1 rounded bg-slate-200/70 text-slate-600 shrink-0">
+                          {route.strength === 'low' ? '低' : route.strength === 'high' ? '高' : route.strength === 'max' ? '极高' : '中'}
+                        </span>
+                      )}
+                    </button>
+                  </Tooltip>
+
+                  {modelMenuOpen && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute bottom-9 left-0 z-40 w-72 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden text-xs fade-up"
+                    >
+                      <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
+                          <span>推理强度</span>
+                          <span className="font-normal text-[10px] text-slate-400">作用于主力编码阶段</span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                          {([
+                            { v: 'low', l: '低' },
+                            { v: 'medium', l: '中' },
+                            { v: 'high', l: '高' },
+                            { v: 'max', l: '极高' },
+                          ] as const).map((s) => (
+                            <button
+                              key={s.v}
+                              type="button"
+                              onClick={() => onChangeCodingRoute?.({ strength: s.v })}
+                              className={`h-6 rounded-md text-[11px] transition ${
+                                route.strength === s.v
+                                  ? 'bg-white text-slate-900 font-semibold shadow-2xs'
+                                  : 'text-slate-500 hover:text-slate-800'
+                              }`}
+                            >
+                              {s.l}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="px-2.5 py-2 border-b border-slate-100">
+                        <input
+                          type="text"
+                          value={modelSearch}
+                          onChange={(e) => setModelSearch(e.target.value)}
+                          placeholder="筛选已启用模型..."
+                          className="w-full h-7 px-2 rounded-md border border-slate-200 bg-[#FBFBFC] text-[11px] outline-none focus:border-slate-400"
+                        />
+                      </div>
+
+                      <div className="max-h-52 overflow-y-auto p-1.5 space-y-2">
+                        {(() => {
+                          const enabled = settings.providers.filter((p) => p.enabled && p.models.length > 0)
+                          const q = modelSearch.trim().toLowerCase()
+                          if (enabled.length === 0) {
+                            return (
+                              <div className="py-4 text-center text-[11px] text-slate-400">
+                                尚未配置可用模型，请前往设置中心添加
+                              </div>
+                            )
+                          }
+                          return enabled.map((p) => {
+                            const matched = p.models.filter((m) => !q || m.toLowerCase().includes(q) || p.name.toLowerCase().includes(q))
+                            if (matched.length === 0) return null
+                            return (
+                              <div key={p.id} className="space-y-0.5">
+                                <div className="px-2 py-0.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
+                                  {p.name}
+                                </div>
+                                {matched.map((m) => {
+                                  const active = route.providerId === p.id && route.model === m
+                                  return (
+                                    <button
+                                      key={`${p.id}:${m}`}
+                                      type="button"
+                                      onClick={() => {
+                                        onChangeCodingRoute?.({ providerId: p.id, model: m })
+                                        setModelMenuOpen(false)
+                                      }}
+                                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left font-mono text-[11px] transition ${
+                                        active ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      <span className="truncate">{m}</span>
+                                      {active && <Check size={12} className="shrink-0" />}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            )
+                          })
+                        })()}
+                      </div>
+
+                      <div className="border-t border-slate-100 p-1.5 bg-slate-50/50">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModelMenuOpen(false)
+                            onOpenSettings()
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-600 hover:bg-slate-200/60 hover:text-slate-900 text-left flex items-center justify-between"
+                        >
+                          <span>管理供应商与 API Key</span>
+                          <span>→</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <Tooltip content={`上下文用量 ${formatTokenCount(ctxStats.totalTokens)} / ${formatTokenCount(ctxStats.maxTokens)} (${ctxStats.percent}%) · 点击查看详情或压缩`} side="top">
                   <button

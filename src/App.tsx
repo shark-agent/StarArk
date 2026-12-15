@@ -68,6 +68,7 @@ import {
   runRepoCommand,
   sandboxWorktreeVerify,
   saveSharedState,
+  setBrowserOccluded,
 } from './utils/desktopApi'
 import { runAutonomousAgentTurn, type AgentLoopParams } from './utils/agentLoop'
 import { buildHandoverPrompt, compactThreadMessages, formatTokenCount, mergeTokenUsage } from './utils/contextManager'
@@ -373,6 +374,21 @@ export default function App() {
     const el = document.querySelector(`[data-msg-id="${CSS.escape(msgId)}"]`)
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [chatFindOpen, chatFindIdx, chatFindMatches])
+
+  useEffect(() => {
+    const anyOverlay = Boolean(
+      paletteOpen ||
+        notifyOpen ||
+        onboardingOpen ||
+        contextMenu ||
+        shareThreadId ||
+        renameModal ||
+        shortcutsOpen ||
+        aboutOpen ||
+        globalSearchOpen,
+    )
+    setBrowserOccluded('app-modal', anyOverlay)
+  }, [paletteOpen, notifyOpen, onboardingOpen, contextMenu, shareThreadId, renameModal, shortcutsOpen, aboutOpen, globalSearchOpen])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2266,6 +2282,15 @@ export default function App() {
                 handoverSeed={handoverSeed}
                 mentionSeed={mentionSeed}
                 onClearPrefillSkill={() => setPrefillSkillId('')}
+                onChangeCodingRoute={(patch) =>
+                  setSettings((s) => ({
+                    ...s,
+                    routes: {
+                      ...s.routes,
+                      coding: { ...s.routes.coding, ...patch },
+                    },
+                  }))
+                }
                 onOpenSettings={() => setView('settings')}
                 onOpenOnboarding={() => setOnboardingOpen(true)}
               />

@@ -22,6 +22,7 @@ import {
   generateSshKey,
   inspectGitSshAndGh,
   runGitBranchAction,
+  setBrowserOccluded,
   type GitBranchEntry,
   type GitSshInspectResult,
 } from '../utils/desktopApi'
@@ -93,10 +94,12 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
   }
 
   useEffect(() => {
+    setBrowserOccluded('branch-popover', open)
     if (open) {
       void loadBranches()
       void inspectGitSshAndGh().then(setSshInfo)
     }
+    return () => setBrowserOccluded('branch-popover', false)
   }, [open, repoPath])
 
   useEffect(() => {

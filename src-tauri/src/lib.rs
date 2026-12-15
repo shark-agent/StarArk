@@ -513,15 +513,19 @@ fn walk_project(root: &Path, dir: &Path, out: &mut Vec<String>) {
 }
 
 #[tauri::command]
-fn scan_project_files(path: String) -> ProjectFilesResult {
-    let root = Path::new(path.trim());
-    if path.trim().is_empty() || !root.is_dir() {
-        return ProjectFilesResult { ok: false, files: vec![], git_diff: String::new(), message: "项目目录不存在".into() };
-    }
-    let mut files = Vec::new();
-    walk_project(root, root, &mut files);
-    let git_diff = git_str(path.trim(), &["diff"]).unwrap_or_default().chars().take(12000).collect();
-    ProjectFilesResult { ok: true, files, git_diff, message: String::new() }
+async fn scan_project_files(path: String) -> ProjectFilesResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = Path::new(path.trim());
+        if path.trim().is_empty() || !root.is_dir() {
+            return ProjectFilesResult { ok: false, files: vec![], git_diff: String::new(), message: "项目目录不存在".into() };
+        }
+        let mut files = Vec::new();
+        walk_project(root, root, &mut files);
+        let git_diff = git_str(path.trim(), &["diff"]).unwrap_or_default().chars().take(12000).collect();
+        ProjectFilesResult { ok: true, files, git_diff, message: String::new() }
+    })
+    .await
+    .unwrap_or_else(|e| ProjectFilesResult { ok: false, files: vec![], git_diff: String::new(), message: e.to_string() })
 }
 
 fn safe_join(root: &Path, rel: &str) -> Option<PathBuf> {
@@ -1145,6 +1149,341 @@ fn rollback_file_patches(task_id: String) -> GitActionResult {
     GitActionResult { ok: true, message: format!("已从备份还原 {count} 个文件") }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchEntry {
+    pub name: String,
+    pub is_current: bool,
+    pub is_remote: bool,
+    pub upstream: String,
+    pub track: String,
+    pub last_commit: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchConfig {
+    pub remote_url: String,
+    pub user_name: String,
+    pub user_email: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchesResult {
+    pub ok: bool,
+    pub has_git: bool,
+    pub current: String,
+    pub branches: Vec<GitBranchEntry>,
+    pub config: GitBranchConfig,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchActionResult {
+    pub ok: bool,
+    pub current: String,
+    pub message: String,
+    pub output: String,
+}
+
+fn run_git_cmd(root: &str, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .map_err(|e| format!("无法执行 git: {}", e))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    if out.status.success() {
+        Ok(format!("{}\n{}", stdout, stderr).trim().to_string())
+    } else {
+        Err(if !stderr.trim().is_empty() { stderr } else { stdout }.trim().to_string())
+    }
+}
+
+#[tauri::command]
+async fn git_branches(path: String) -> GitBranchesResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = path.trim();
+        if root.is_empty() || !Path::new(root).join(".git").exists() {
+            return GitBranchesResult {
+                ok: true,
+                has_git: false,
+                current: String::new(),
+                branches: vec![],
+                config: GitBranchConfig { remote_url: String::new(), user_name: String::new(), user_email: String::new() },
+                message: "未初始化 Git 仓库".to_string(),
+            };
+        }
+        let current = run_git_cmd(root, &["branch", "--show-current"]).unwrap_or_default();
+        let list_out = run_git_cmd(
+            root,
+            &[
+                "for-each-ref",
+                "--sort=-committerdate",
+                "--format=%(refname:short)|%(HEAD)|%(upstream:short)|%(upstream:track,nobracket)|%(subject)",
+                "refs/heads",
+                "refs/remotes",
+            ],
+        )
+        .unwrap_or_default();
+
+        let branches = list_out
+            .lines()
+            .map(|l| l.trim())
+            .filter(|l| !l.is_empty() && !l.contains("/HEAD|"))
+            .map(|line| {
+                let parts: Vec<&str> = line.splitn(5, '|').collect();
+                let name = parts.first().copied().unwrap_or("").to_string();
+                let head = parts.get(1).copied().unwrap_or("");
+                let upstream = parts.get(2).copied().unwrap_or("").to_string();
+                let track = parts.get(3).copied().unwrap_or("").to_string();
+                let last_commit = parts.get(4).copied().unwrap_or("").to_string();
+                let is_remote = name.starts_with("origin/");
+                GitBranchEntry {
+                    is_current: head == "*" || name == current,
+                    is_remote,
+                    name,
+                    upstream,
+                    track,
+                    last_commit,
+                }
+            })
+            .collect();
+
+        let config = GitBranchConfig {
+            remote_url: run_git_cmd(root, &["remote", "get-url", "origin"]).unwrap_or_default(),
+            user_name: run_git_cmd(root, &["config", "user.name"]).unwrap_or_default(),
+            user_email: run_git_cmd(root, &["config", "user.email"]).unwrap_or_default(),
+        };
+
+        GitBranchesResult {
+            ok: true,
+            has_git: true,
+            current,
+            branches,
+            config,
+            message: String::new(),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| GitBranchesResult {
+        ok: false,
+        has_git: true,
+        current: String::new(),
+        branches: vec![],
+        config: GitBranchConfig { remote_url: String::new(), user_name: String::new(), user_email: String::new() },
+        message: e.to_string(),
+    })
+}
+
+#[tauri::command]
+async fn git_branch_action(
+    path: String,
+    action: String,
+    branch: Option<String>,
+    new_name: Option<String>,
+    force: Option<bool>,
+    remote_url: Option<String>,
+    user_name: Option<String>,
+    user_email: Option<String>,
+) -> GitBranchActionResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = path.trim();
+        if root.is_empty() || !Path::new(root).join(".git").exists() {
+            return GitBranchActionResult { ok: false, current: String::new(), message: "未检测到有效 Git 仓库".to_string(), output: String::new() };
+        }
+        let b = branch.unwrap_or_default().trim().to_string();
+        let res: Result<(String, String), String> = match action.as_str() {
+            "checkout" => {
+                let target = b.trim_start_matches("origin/");
+                run_git_cmd(root, &["checkout", target]).map(|o| (format!("已切换到分支 {}", target), o))
+            }
+            "create" => run_git_cmd(root, &["checkout", "-b", &b]).map(|o| (format!("已创建并切换到分支 {}", b), o)),
+            "rename" => {
+                let to = new_name.unwrap_or_default().trim().to_string();
+                run_git_cmd(root, &["branch", "-m", &b, &to]).map(|o| (format!("已重命名为 {}", to), o))
+            }
+            "delete" => {
+                let flag = if force.unwrap_or(false) { "-D" } else { "-d" };
+                run_git_cmd(root, &["branch", flag, &b]).map(|o| (format!("已删除分支 {}", b), o))
+            }
+            "fetch" => run_git_cmd(root, &["fetch", "--all", "--prune"]).map(|o| ("已完成远端分支同步 (fetch)".to_string(), o)),
+            "pull" => run_git_cmd(root, &["pull", "--rebase"]).map(|o| ("已完成拉取同步 (pull --rebase)".to_string(), o)),
+            "push" => {
+                let cur = run_git_cmd(root, &["branch", "--show-current"]).unwrap_or_else(|_| "HEAD".to_string());
+                run_git_cmd(root, &["push", "-u", "origin", if cur.is_empty() { "HEAD" } else { &cur }])
+                    .map(|o| (format!("已推送 {} 到远端", cur), o))
+            }
+            "merge-main" => {
+                let target = if b.is_empty() { "main" } else { &b };
+                run_git_cmd(root, &["merge", target]).map(|o| (format!("已将 {} 合并到当前分支", target), o))
+            }
+            "set-config" => {
+                if let Some(u) = remote_url {
+                    let url = u.trim();
+                    if !url.is_empty() {
+                        let has_origin = run_git_cmd(root, &["remote", "get-url", "origin"]).is_ok();
+                        let _ = run_git_cmd(root, &["remote", if has_origin { "set-url" } else { "add" }, "origin", url]);
+                    }
+                }
+                if let Some(un) = user_name {
+                    if !un.trim().is_empty() {
+                        let _ = run_git_cmd(root, &["config", "--local", "user.name", un.trim()]);
+                    }
+                }
+                if let Some(ue) = user_email {
+                    if !ue.trim().is_empty() {
+                        let _ = run_git_cmd(root, &["config", "--local", "user.email", ue.trim()]);
+                    }
+                }
+                Ok(("已保存仓库 Git 配置".to_string(), String::new()))
+            }
+            _ => Err(format!("不支持的操作: {}", action)),
+        };
+
+        let current = run_git_cmd(root, &["branch", "--show-current"]).unwrap_or_default();
+        match res {
+            Ok((message, output)) => GitBranchActionResult { ok: true, current, message, output },
+            Err(err) => GitBranchActionResult { ok: false, current, message: err.clone(), output: err },
+        }
+    })
+    .await
+    .unwrap_or_else(|e| GitBranchActionResult { ok: false, current: String::new(), message: e.to_string(), output: String::new() })
+}
+
+#[tauri::command]
+async fn sync_embedded_browser(
+    app: tauri::AppHandle,
+    url: Option<String>,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    visible: bool,
+) -> GitActionResult {
+    use tauri::{LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl};
+    let (tx, rx) = std::sync::mpsc::channel::<GitActionResult>();
+    let app_handle = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || {
+        let label = "starark-embedded-browser";
+        let safe_w = width.max(100.0);
+        let safe_h = height.max(100.0);
+
+        if let Some(wv) = app_handle.get_webview(label) {
+            if !visible {
+                let _ = wv.hide();
+                let _ = tx.send(GitActionResult { ok: true, message: "hidden".to_string() });
+                return;
+            }
+            let _ = wv.set_bounds(Rect {
+                position: LogicalPosition::new(x, y).into(),
+                size: LogicalSize::new(safe_w, safe_h).into(),
+            });
+            if let Some(u) = url {
+                if let Ok(parsed) = u.trim().parse::<tauri::Url>() {
+                    let _ = wv.navigate(parsed);
+                }
+            }
+            let _ = wv.show();
+            let _ = tx.send(GitActionResult { ok: true, message: "updated".to_string() });
+            return;
+        }
+
+        if !visible {
+            let _ = tx.send(GitActionResult { ok: true, message: "not-mounted".to_string() });
+            return;
+        }
+
+        let target_str = url.unwrap_or_else(|| "https://github.com".to_string());
+        let parsed = match target_str.trim().parse::<tauri::Url>() {
+            Ok(u) => u,
+            Err(e) => {
+                let _ = tx.send(GitActionResult { ok: false, message: format!("URL 无效: {}", e) });
+                return;
+            }
+        };
+
+        let Some(main_win) = app_handle.get_window("main") else {
+            let _ = tx.send(GitActionResult { ok: false, message: "未找到主窗口 main".to_string() });
+            return;
+        };
+
+        let builder = tauri::webview::WebviewBuilder::new(label, WebviewUrl::External(parsed));
+        let res = match main_win.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(safe_w, safe_h)) {
+            Ok(_) => GitActionResult { ok: true, message: "mounted".to_string() },
+            Err(e) => GitActionResult { ok: false, message: format!("内嵌浏览器挂载失败: {}", e) },
+        };
+        let _ = tx.send(res);
+    }) {
+        return GitActionResult { ok: false, message: format!("主线程调度失败: {}", e) };
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        rx.recv().unwrap_or_else(|_| GitActionResult { ok: false, message: "内嵌浏览器响应中断".to_string() })
+    })
+    .await
+    .unwrap_or_else(|e| GitActionResult { ok: false, message: e.to_string() })
+}
+
+#[tauri::command]
+fn control_embedded_browser(app: tauri::AppHandle, action: String) -> GitActionResult {
+    use tauri::Manager;
+    let Some(wv) = app.get_webview("starark-embedded-browser") else {
+        return GitActionResult { ok: false, message: "内嵌浏览器尚未挂载".to_string() };
+    };
+    let script = match action.as_str() {
+        "back" => "history.back()",
+        "forward" => "history.forward()",
+        "reload" => "location.reload()",
+        _ => "",
+    };
+    if !script.is_empty() {
+        let _ = wv.eval(script);
+    }
+    GitActionResult { ok: true, message: "ok".to_string() }
+}
+
+#[tauri::command]
+fn open_native_browser_window(app: tauri::AppHandle, url: String) -> GitActionResult {
+    use tauri::Manager;
+    let parsed = match url.trim().parse::<tauri::Url>() {
+        Ok(u) => u,
+        Err(e) => {
+            return GitActionResult {
+                ok: false,
+                message: format!("URL 无效: {}", e),
+            }
+        }
+    };
+    if let Some(win) = app.get_webview_window("starark-browser") {
+        let _ = win.navigate(parsed);
+        let _ = win.show();
+        let _ = win.set_focus();
+        return GitActionResult {
+            ok: true,
+            message: "已更新内置浏览器窗口地址".to_string(),
+        };
+    }
+    match tauri::WebviewWindowBuilder::new(&app, "starark-browser", tauri::WebviewUrl::External(parsed))
+        .title("StarArk 内置浏览器 (WebView2)")
+        .inner_size(1200.0, 820.0)
+        .build()
+    {
+        Ok(_) => GitActionResult {
+            ok: true,
+            message: "已打开内置 Chromium 浏览器窗口".to_string(),
+        },
+        Err(e) => GitActionResult {
+            ok: false,
+            message: format!("打开内置浏览器失败: {}", e),
+        },
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1165,7 +1504,12 @@ pub fn run() {
             rollback_file_patches,
             sandbox_worktree_verify,
             open_in_ide,
-            git_commit_files
+            git_commit_files,
+            git_branches,
+            git_branch_action,
+            open_native_browser_window,
+            sync_embedded_browser,
+            control_embedded_browser
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Workbench");

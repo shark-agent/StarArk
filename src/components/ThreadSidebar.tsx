@@ -301,16 +301,63 @@ export default function ThreadSidebar({
     setCollapsedRepos((prev) => ({ ...prev, [repoId]: !prev[repoId] }))
   }
 
+  const [sidebarWidth, setSidebarWidth] = useState<number | null>(() => {
+    try {
+      const v = Number(localStorage.getItem('starark_sidebar_width'))
+      return Number.isFinite(v) && v >= 200 ? v : null
+    } catch {
+      return null
+    }
+  })
+
+  const startSidebarResize = (e: React.MouseEvent) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const asideEl = (e.currentTarget as HTMLElement).parentElement
+    const startW = asideEl ? asideEl.getBoundingClientRect().width : sidebarWidth ?? 244
+    const onMove = (mv: MouseEvent) => {
+      const next = Math.round(Math.min(400, Math.max(200, startW + (mv.clientX - startX))))
+      setSidebarWidth(next)
+      try {
+        localStorage.setItem('starark_sidebar_width', String(next))
+      } catch { /* ignore */ }
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
+
   return (
     <aside
+      style={!mobileOpen && sidebarWidth ? { width: `${sidebarWidth}px` } : undefined}
       className={`${
         mobileOpen
           ? 'fixed inset-y-0 left-0 z-40 flex shadow-2xl w-[264px]'
           : collapsed
             ? 'hidden'
-            : 'hidden md:flex md:w-[228px] lg:w-[244px]'
+            : sidebarWidth
+              ? 'hidden md:flex md:relative'
+              : 'hidden md:flex md:relative md:w-[228px] lg:w-[244px]'
       } shrink-0 border-r border-slate-200/80 bg-[#F7F8FA] flex-col`}
     >
+      {!mobileOpen && !collapsed && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="拖拽调整左侧栏宽度"
+          onMouseDown={startSidebarResize}
+          onDoubleClick={() => {
+            setSidebarWidth(null)
+            try {
+              localStorage.removeItem('starark_sidebar_width')
+            } catch { /* ignore */ }
+          }}
+          className="hidden md:block absolute inset-y-0 -right-1 w-2 cursor-col-resize z-30 hover:bg-blue-500/30 transition-colors"
+        />
+      )}
       <div className="px-3 pt-3 pb-2 space-y-2.5">
         <div className="flex items-center gap-1.5">
           <button

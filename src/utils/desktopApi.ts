@@ -427,7 +427,7 @@ export async function openInIde(path: string, file: string, line: number, ide: s
 }
 
 export async function gitCommitFiles(path: string, files: string[], message: string, stageAll = false): Promise<CommitResult> {
-  if (isTauri()) {
+  if (isTauri() && !stageAll) {
     const { invoke } = await import('@tauri-apps/api/core')
     return invoke<CommitResult>('git_commit_files', { path, files, message })
   }
@@ -463,7 +463,8 @@ export interface GitBranchesResult {
 
 export async function fetchGitBranches(path: string): Promise<GitBranchesResult> {
   if (isTauri()) {
-    return { ok: true, hasGit: true, current: 'main', branches: [] }
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<GitBranchesResult>('git_branches', { path })
   }
   const res = await fetch('/api/repo/git-branches', {
     method: 'POST',
@@ -484,7 +485,17 @@ export async function runGitBranchAction(payload: {
   userEmail?: string
 }): Promise<{ ok: boolean; current: string; message: string; output?: string }> {
   if (isTauri()) {
-    return { ok: false, current: '', message: '当前端壳暂不支持分支控制台操作' }
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<{ ok: boolean; current: string; message: string; output?: string }>('git_branch_action', {
+      path: payload.path,
+      action: payload.action,
+      branch: payload.branch,
+      newName: payload.newName,
+      force: payload.force,
+      remoteUrl: payload.remoteUrl,
+      userName: payload.userName,
+      userEmail: payload.userEmail,
+    })
   }
   const res = await fetch('/api/repo/git-branch-action', {
     method: 'POST',
@@ -513,7 +524,6 @@ export interface GitLogEntry {
 }
 
 export async function fetchGitStatusDetail(path: string): Promise<GitStatusDetailResult> {
-  if (isTauri()) return { ok: false, hasGit: true, branch: 'main', staged: [], unstaged: [], untracked: [] }
   const res = await fetch('/api/repo/git-status-detail', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -563,9 +573,6 @@ export async function manageGitSnapshot(payload: {
   action: 'create' | 'restore'
   ref?: string
 }): Promise<{ ok: boolean; ref: string; message: string }> {
-  if (isTauri()) {
-    return { ok: false, ref: '', message: '当前端壳暂不支持快照' }
-  }
   const res = await fetch('/api/repo/git-snapshot', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -575,9 +582,6 @@ export async function manageGitSnapshot(payload: {
 }
 
 export async function inspectRepoGit(path: string, mode: 'status' | 'diff'): Promise<{ ok: boolean; output: string }> {
-  if (isTauri()) {
-    return { ok: false, output: '当前端壳请使用 run_command 执行 git status / git diff' }
-  }
   const res = await fetch('/api/repo/git-inspect', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -595,6 +599,73 @@ export interface ControlledBrowserResult {
   failedRequests: string[]
   screenshotDataUrl: string
   message?: string
+}
+
+const occludeSources = new Set<string>()
+
+export function setBrowserOccluded(source: string, occluded: boolean) {
+  if (occluded) occludeSources.add(source)
+  else occludeSources.delete(source)
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('starark:browser-occlude', { detail: { hidden: occludeSources.size > 0 } }))
+  }
+}
+
+export async function syncEmbeddedBrowser(payload: {
+  url?: string
+  x: number
+  y: number
+  width: number
+  height: number
+  visible: boolean
+}): Promise<GitActionResult> {
+  if (!isTauri()) return { ok: false, message: '仅桌面端支持内嵌原生 WebView' }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await invoke<GitActionResult>('sync_embedded_browser', payload)
+  } catch (e) {
+    return {
+      ok: false,
+      message: `桌面端原生内核尚未加载（请重启 npm run tauri dev）：${e instanceof Error ? e.message : String(e)}`,
+    }
+  }
+}
+
+export async function controlEmbeddedBrowser(action: 'back' | 'forward' | 'reload'): Promise<GitActionResult> {
+  if (!isTauri()) return { ok: false, message: '仅桌面端支持内嵌原生 WebView' }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await invoke<GitActionResult>('control_embedded_browser', { action })
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+export async function openNativeBrowserWindow(url: string): Promise<GitActionResult> {
+  if (isTauri()) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<GitActionResult>('open_native_browser_window', { url })
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+  return { ok: true, message: '已在新标签页打开' }
+}
+
+export async function liveBrowserAction(payload: {
+  sessionId?: string
+  action: 'open' | 'click' | 'scroll' | 'type' | 'back' | 'refresh' | 'close'
+  url?: string
+  x?: number
+  y?: number
+  deltaY?: number
+  text?: string
+  submit?: boolean
+}): Promise<{ ok: boolean; url: string; title: string; screenshotDataUrl: string; message?: string }> {
+  const res = await fetch('/api/browser/live', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return (await res.json()) as { ok: boolean; url: string; title: string; screenshotDataUrl: string; message?: string }
 }
 
 export async function runControlledBrowserSession(payload: {
@@ -630,9 +701,6 @@ export interface GitSshInspectResult {
 }
 
 export async function inspectGitSshAndGh(): Promise<GitSshInspectResult> {
-  if (isTauri()) {
-    return { ok: false, hasKey: false, keyType: '', keyPath: '', publicKey: '', ghInstalled: false, ghAuthed: false, ghUser: '' }
-  }
   const res = await fetch('/api/repo/git-ssh-inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
   return (await res.json()) as GitSshInspectResult
 }

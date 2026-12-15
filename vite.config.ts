@@ -10,6 +10,26 @@ import type { IncomingMessage } from 'node:http'
 const execAsync = promisify(exec)
 const execFileAsync = promisify(execFile)
 const activeStreamCmds = new Map<string, ChildProcess>()
+const liveBrowserSessions = new Map<
+  string,
+  {
+    child: ChildProcess
+    ws: WebSocket
+    tempProfile: string
+    cdp: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
+    idleTimer: NodeJS.Timeout
+  }
+>()
+
+function closeLiveBrowserSession(id: string) {
+  const s = liveBrowserSessions.get(id)
+  if (!s) return
+  liveBrowserSessions.delete(id)
+  clearTimeout(s.idleTimer)
+  try { s.ws.close() } catch { /* ignore */ }
+  try { s.child.kill('SIGKILL') } catch { /* ignore */ }
+  try { fs.rmSync(s.tempProfile, { recursive: true, force: true }) } catch { /* ignore */ }
+}
 
 function sharedStatePath(): string {
   const home = process.env.USERPROFILE || process.env.HOME || os.homedir()
@@ -124,6 +144,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/state' && req.method === 'POST') {
             const body = await readJsonBody(req)
             const p = sharedStatePath()
@@ -135,6 +156,7 @@ function desktopBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: true, path: p }))
             return
           }
+
 
           if (urlPath === '/api/provider/models' && req.method === 'POST') {
             const { kind = 'openai', baseUrl = '', apiKey = '' } = (await readJsonBody(req)) as {
@@ -217,6 +239,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/pick-folder' && req.method === 'POST') {
             try {
               let selected = ''
@@ -237,6 +260,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/inspect' && req.method === 'POST') {
             const { path: repoPath = '' } = (await readJsonBody(req)) as { path?: string }
@@ -330,6 +354,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/files' && req.method === 'POST') {
             const { path: repoPath = '' } = (await readJsonBody(req)) as { path?: string }
             const root = repoPath.trim()
@@ -362,6 +387,7 @@ function desktopBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: true, files: out, gitDiff }))
             return
           }
+
 
           if (urlPath === '/api/repo/search' && req.method === 'POST') {
             const { path: repoPath = '', terms = [] } = (await readJsonBody(req)) as { path?: string; terms?: string[] }
@@ -404,6 +430,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/read-files' && req.method === 'POST') {
             const { path: repoPath = '', files = [] } = (await readJsonBody(req)) as { path?: string; files?: string[] }
             const root = path.resolve(repoPath.trim())
@@ -421,6 +448,7 @@ function desktopBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: true, items }))
             return
           }
+
 
           if (urlPath === '/api/repo/run' && req.method === 'POST') {
             const { path: repoPath = '', command = '' } = (await readJsonBody(req)) as { path?: string; command?: string }
@@ -447,6 +475,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/run-stream' && req.method === 'POST') {
             const { path: repoPath = '', command = '' } = (await readJsonBody(req)) as { path?: string; command?: string }
@@ -514,6 +543,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/run-kill' && req.method === 'POST') {
             const { runId = '' } = (await readJsonBody(req)) as { runId?: string }
             const child = activeStreamCmds.get(runId)
@@ -530,6 +560,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/provider/chat' && req.method === 'POST') {
             const {
@@ -760,6 +791,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/web/fetch' && req.method === 'POST') {
             const { url = '' } = (await readJsonBody(req)) as { url?: string }
             const trimmed = url.trim()
@@ -804,6 +836,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/worktree-verify' && req.method === 'POST') {
             const { path: repoPath = '', command = '', patches = [] } = (await readJsonBody(req)) as {
@@ -893,6 +926,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/open-ide' && req.method === 'POST') {
             const { path: repoPath = '', file = '', line = 1, ide = 'Cursor' } = (await readJsonBody(req)) as {
               path?: string
@@ -947,6 +981,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/commit' && req.method === 'POST') {
             const { path: repoPath = '', files = [], message = '', stageAll = false } = (await readJsonBody(req)) as {
               path?: string
@@ -975,6 +1010,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/git-branches' && req.method === 'POST') {
             const { path: repoPath = '' } = (await readJsonBody(req)) as { path?: string }
@@ -1031,6 +1067,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/git-branch-action' && req.method === 'POST') {
             const {
@@ -1146,6 +1183,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/git-status-detail' && req.method === 'POST') {
             const { path: repoPath = '' } = (await readJsonBody(req)) as { path?: string }
             const root = repoPath.trim()
@@ -1179,6 +1217,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/git-file-diff' && req.method === 'POST') {
             const { path: repoPath = '', file = '', staged = false, untracked = false } = (await readJsonBody(req)) as {
               path?: string
@@ -1207,6 +1246,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/git-stage-action' && req.method === 'POST') {
             const { path: repoPath = '', action = 'stage', file = '' } = (await readJsonBody(req)) as {
@@ -1241,6 +1281,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/git-log' && req.method === 'POST') {
             const { path: repoPath = '', limit = 25 } = (await readJsonBody(req)) as { path?: string; limit?: number }
             const root = repoPath.trim()
@@ -1269,6 +1310,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/git-commit-detail' && req.method === 'POST') {
             const { path: repoPath = '', hash = '' } = (await readJsonBody(req)) as { path?: string; hash?: string }
             const root = repoPath.trim()
@@ -1294,6 +1336,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/git-snapshot' && req.method === 'POST') {
             const { path: repoPath = '', action = 'create', ref = '' } = (await readJsonBody(req)) as {
@@ -1324,6 +1367,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/git-inspect' && req.method === 'POST') {
             const { path: repoPath = '', mode = 'status' } = (await readJsonBody(req)) as { path?: string; mode?: 'status' | 'diff' }
             const root = repoPath.trim()
@@ -1342,6 +1386,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/browser/inspect' && req.method === 'POST') {
             const { url = '' } = (await readJsonBody(req)) as { url?: string }
@@ -1368,6 +1413,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/browser/session' && req.method === 'POST') {
             const { url = '', steps = [] } = (await readJsonBody(req)) as {
@@ -1555,6 +1601,191 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
+          if (urlPath === '/api/browser/live' && req.method === 'POST') {
+            const {
+              sessionId = 'default',
+              action = 'open',
+              url = '',
+              x = 0,
+              y = 0,
+              deltaY = 0,
+              text = '',
+              submit = false,
+            } = (await readJsonBody(req)) as {
+              sessionId?: string
+              action?: 'open' | 'click' | 'scroll' | 'type' | 'back' | 'refresh' | 'close'
+              url?: string
+              x?: number
+              y?: number
+              deltaY?: number
+              text?: string
+              submit?: boolean
+            }
+
+            if (action === 'close') {
+              closeLiveBrowserSession(sessionId)
+              res.end(JSON.stringify({ ok: true }))
+              return
+            }
+
+            const getOrCreateSession = async () => {
+              const existing = liveBrowserSessions.get(sessionId)
+              if (existing && existing.ws.readyState === WebSocket.OPEN) {
+                clearTimeout(existing.idleTimer)
+                existing.idleTimer = setTimeout(() => closeLiveBrowserSession(sessionId), 5 * 60 * 1000)
+                return existing
+              }
+              closeLiveBrowserSession(sessionId)
+              const browserBin = [
+                'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+                'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+                'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+                'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+              ].find((p) => fs.existsSync(p))
+              if (!browserBin) throw new Error('未检测到本地 Edge / Chrome 可执行文件')
+
+              const tempProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'starark-live-'))
+              const child = spawn(
+                browserBin,
+                [
+                  '--headless=new',
+                  '--disable-gpu',
+                  '--no-first-run',
+                  '--no-default-browser-check',
+                  '--window-size=1280,800',
+                  '--remote-debugging-port=0',
+                  `--user-data-dir=${tempProfile}`,
+                  'about:blank',
+                ],
+                { stdio: ['ignore', 'ignore', 'pipe'] },
+              )
+              const devPort = await new Promise<number>((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('启动实时浏览器超时')), 8000)
+                let errBuf = ''
+                child.stderr?.on('data', (d: Buffer) => {
+                  errBuf += d.toString('utf8')
+                  const m = errBuf.match(/ws:\/\/127\.0\.0\.1:(\d+)\//)
+                  if (m) {
+                    clearTimeout(timer)
+                    resolve(Number(m[1]))
+                  }
+                })
+                child.on('exit', (code) => {
+                  clearTimeout(timer)
+                  reject(new Error(`浏览器退出 (${code})`))
+                })
+              })
+              const listResp = await fetch(`http://127.0.0.1:${devPort}/json/list`, { signal: AbortSignal.timeout(4000) })
+              const targets = (await listResp.json()) as { type: string; webSocketDebuggerUrl?: string }[]
+              const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
+              if (!pageTarget?.webSocketDebuggerUrl) throw new Error('未找到可用浏览器标签页')
+
+              let nextId = 1
+              const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
+              const ws = new WebSocket(pageTarget.webSocketDebuggerUrl)
+              await new Promise<void>((resolve, reject) => {
+                const t = setTimeout(() => reject(new Error('CDP 连接超时')), 5000)
+                ws.addEventListener('open', () => { clearTimeout(t); resolve() })
+                ws.addEventListener('error', () => { clearTimeout(t); reject(new Error('CDP WebSocket 错误')) })
+              })
+              ws.addEventListener('message', (ev) => {
+                try {
+                  const msg = JSON.parse(String(ev.data)) as { id?: number; result?: Record<string, unknown>; error?: { message?: string } }
+                  if (typeof msg.id === 'number') {
+                    const p = pending.get(msg.id)
+                    if (p) {
+                      pending.delete(msg.id)
+                      if (msg.error) p.reject(new Error(msg.error.message || 'CDP error'))
+                      else p.resolve(msg.result || {})
+                    }
+                  }
+                } catch { /* ignore */ }
+              })
+              const cdp = (method: string, params: Record<string, unknown> = {}) =>
+                new Promise<Record<string, unknown>>((resolve, reject) => {
+                  const id = nextId++
+                  const t = setTimeout(() => {
+                    pending.delete(id)
+                    reject(new Error(`CDP ${method} 超时`))
+                  }, 12000)
+                  pending.set(id, {
+                    resolve: (v) => { clearTimeout(t); resolve(v) },
+                    reject: (e) => { clearTimeout(t); reject(e) },
+                  })
+                  ws.send(JSON.stringify({ id, method, params }))
+                })
+
+              await cdp('Page.enable')
+              await cdp('Runtime.enable')
+              const sess = {
+                child,
+                ws,
+                tempProfile,
+                cdp,
+                idleTimer: setTimeout(() => closeLiveBrowserSession(sessionId), 5 * 60 * 1000),
+              }
+              liveBrowserSessions.set(sessionId, sess)
+              return sess
+            }
+
+            try {
+              const sess = await getOrCreateSession()
+              if (action === 'open') {
+                const targetUrl = url.trim()
+                if (!/^https?:\/\//i.test(targetUrl)) throw new Error('仅支持 http:// 或 https:// URL')
+                await sess.cdp('Page.navigate', { url: targetUrl })
+                await new Promise((r) => setTimeout(r, 900))
+              } else if (action === 'refresh') {
+                await sess.cdp('Page.reload', {})
+                await new Promise((r) => setTimeout(r, 700))
+              } else if (action === 'back') {
+                await sess.cdp('Runtime.evaluate', { expression: 'history.back()' })
+                await new Promise((r) => setTimeout(r, 500))
+              } else if (action === 'click') {
+                await sess.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+                await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+                await new Promise((r) => setTimeout(r, 500))
+              } else if (action === 'scroll') {
+                await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY })
+                await new Promise((r) => setTimeout(r, 250))
+              } else if (action === 'type') {
+                if (text) await sess.cdp('Input.insertText', { text })
+                if (submit) {
+                  await sess.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', windowsVirtualKeyCode: 13 })
+                  await sess.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', windowsVirtualKeyCode: 13 })
+                }
+                await new Promise((r) => setTimeout(r, 400))
+              }
+
+              const infoEval = await sess.cdp('Runtime.evaluate', {
+                expression: 'JSON.stringify({ url: location.href, title: document.title || "" })',
+                returnByValue: true,
+              })
+              const info = JSON.parse(String((infoEval.result as { value?: string } | undefined)?.value || '{}')) as { url?: string; title?: string }
+              const shot = await sess.cdp('Page.captureScreenshot', { format: 'png' })
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  url: info.url || url,
+                  title: info.title || '',
+                  screenshotDataUrl: shot.data ? `data:image/png;base64,${String(shot.data)}` : '',
+                }),
+              )
+            } catch (e) {
+              closeLiveBrowserSession(sessionId)
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  url,
+                  title: '',
+                  screenshotDataUrl: '',
+                  message: e instanceof Error ? e.message : '实时浏览器会话失败',
+                }),
+              )
+            }
+            return
+          }
           if (urlPath === '/api/repo/git-ssh-inspect' && req.method === 'POST') {
             const home = process.env.USERPROFILE || process.env.HOME || os.homedir()
             const sshDir = path.join(home, '.ssh')
@@ -1605,6 +1836,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/git-ssh-keygen' && req.method === 'POST') {
             const { email = '', force = false } = (await readJsonBody(req)) as { email?: string; force?: boolean }
             const home = process.env.USERPROFILE || process.env.HOME || os.homedir()
@@ -1634,6 +1866,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/git-remote-create' && req.method === 'POST') {
             const { path: repoPath = '', repoName = '', visibility = 'private', remoteUrl = '' } = (await readJsonBody(req)) as {
@@ -1683,6 +1916,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/watch' && req.method === 'POST') {
             const { path: repoPath = '', active = true } = (await readJsonBody(req)) as { path?: string; active?: boolean }
             const root = repoPath.trim()
@@ -1717,6 +1951,7 @@ function desktopBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: true, watching: true, changed: list }))
             return
           }
+
 
           if (urlPath === '/api/repo/task-worktree/prepare' && req.method === 'POST') {
             const { path: repoPath = '', threadId = '' } = (await readJsonBody(req)) as { path?: string; threadId?: string }
@@ -1768,6 +2003,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/task-worktree/cleanup' && req.method === 'POST') {
             const { path: repoPath = '', worktreePath = '' } = (await readJsonBody(req)) as { path?: string; worktreePath?: string }
             const root = path.resolve(repoPath.trim())
@@ -1789,6 +2025,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/write-file' && req.method === 'POST') {
             const { path: repoPath = '', file = '', content = '' } = (await readJsonBody(req)) as {
               path?: string
@@ -1806,6 +2043,7 @@ function desktopBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: true, message: `已保存 ${file}` }))
             return
           }
+
 
           if (urlPath === '/api/repo/merge-preview' && req.method === 'POST') {
             const { path: repoPath = '', files = [] } = (await readJsonBody(req)) as {
@@ -1858,6 +2096,7 @@ function desktopBridgePlugin(): Plugin {
             }
             return
           }
+
 
           if (urlPath === '/api/repo/apply' && req.method === 'POST') {
             const {
@@ -1932,6 +2171,7 @@ function desktopBridgePlugin(): Plugin {
             return
           }
 
+
           if (urlPath === '/api/repo/rollback' && req.method === 'POST') {
             const { taskId = '' } = (await readJsonBody(req)) as { taskId?: string }
             const manifestPath = path.join(path.dirname(sharedStatePath()), 'backups', taskId.replace(/[^a-zA-Z0-9_-]/g, '_'), 'manifest.json')
@@ -1953,6 +2193,7 @@ function desktopBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: true, restoredFiles: restored, message: `已从备份还原 ${restored.length} 个文件` }))
             return
           }
+
 
           if (urlPath === '/api/repo/setup-git' && req.method === 'POST') {
             const { path: repoPath = '', branch = 'main', userName = '', userEmail = '', createInitialCommit = false } = (await readJsonBody(req)) as {
@@ -2001,6 +2242,7 @@ function desktopBridgePlugin(): Plugin {
             res.end(JSON.stringify({ ok: true, message: 'Git 配置已完成' }))
             return
           }
+
         } catch (err) {
           res.statusCode = 500
           res.end(JSON.stringify({ ok: false, message: err instanceof Error ? err.message : String(err) }))

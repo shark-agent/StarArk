@@ -46,7 +46,8 @@ function DiffLines({ diff }: { diff: string }) {
 }
 
 export default function GitTab({ repoPath, worktreePath, settings, onNotice }: Props) {
-  const effectivePath = worktreePath || repoPath
+  const [scope, setScope] = useState<'main' | 'worktree'>('main')
+  const effectivePath = scope === 'worktree' && worktreePath ? worktreePath : repoPath
   const [subTab, setSubTab] = useState<'status' | 'log'>('status')
   const [loading, setLoading] = useState(false)
   const [statusData, setStatusData] = useState<GitStatusDetailResult | null>(null)
@@ -185,9 +186,19 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
 
         <div className="flex items-center gap-1.5">
           {worktreePath && (
-            <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-[10px] text-blue-700 font-medium">
-              任务 Worktree
-            </span>
+            <Tooltip content={scope === 'worktree' ? '当前查看任务隔离 Worktree，点击切回主仓库' : '点击查看该任务的隔离 Worktree 状态'}>
+              <button
+                type="button"
+                onClick={() => setScope((s) => (s === 'main' ? 'worktree' : 'main'))}
+                className={`px-1.5 py-0.5 rounded border text-[10px] font-medium transition ${
+                  scope === 'worktree'
+                    ? 'bg-blue-50 border-blue-200 text-blue-700'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {scope === 'worktree' ? '任务 Worktree' : '主工作区'}
+              </button>
+            </Tooltip>
           )}
           <Tooltip content="刷新 Git 状态与提交历史">
             <button
