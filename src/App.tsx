@@ -30,15 +30,23 @@ import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
+  ChevronDown,
+  ChevronUp,
   Command,
   Copy,
+  ExternalLink,
+  Eye,
+  FileCode2,
+  FolderOpen,
   MessageSquarePlus,
   PanelRightOpen,
   Pencil,
   Pin,
   PinOff,
+  Play,
   Quote,
   Scissors,
+  Search,
   Settings,
   Share2,
   Trash2,
@@ -49,7 +57,9 @@ import {
   cleanupTaskWorktree,
   clearSharedState,
   gitCommitFiles,
+  killRepoCommand,
   loadSharedState,
+  manageGitSnapshot,
   openInIde,
   pollRepoWatch,
   previewThreeWayMerge,
@@ -64,6 +74,7 @@ import { buildHandoverPrompt, compactThreadMessages, formatTokenCount, mergeToke
 import { computeLineDiff } from './utils/diff'
 import { callProviderChatWithRetry } from './utils/providerErrors'
 import { copyTextToClipboard } from './utils/threadShare'
+import { getShortcutBinding, matchesShortcut } from './utils/shortcuts'
 import TopBar from './components/TopBar'
 import ThreadSidebar from './components/ThreadSidebar'
 import ChatThreadView from './components/ChatThreadView'
@@ -75,6 +86,9 @@ import NotificationsDrawer from './components/NotificationsDrawer'
 import ErrorBoundary from './components/ErrorBoundary'
 import ContextMenu, { type ContextMenuItem } from './components/ContextMenu'
 import ShareThreadModal from './components/ShareThreadModal'
+import { AboutModal } from './components/AboutModal'
+import { ShortcutsModal } from './components/ShortcutsModal'
+import { GlobalSearchModal } from './components/GlobalSearchModal'
 
 const openReviewInspectorDefault = false
 
@@ -144,8 +158,10 @@ export default function App() {
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [notifyOpen, setNotifyOpen] = useState(false)
   const [watchActive, setWatchActive] = useState(false)
-  const [inspectorOpen, setInspectorOpen] = useState(false)
-  const [inspectorTab, setInspectorTab] = useState<'files' | 'review'>('review')
+  const [chatFindOpen, setChatFindOpen] = useState(false)
+  const [chatFindQuery, setChatFindQuery] = useState('')
+  const [chatFindIdx, setChatFindIdx] = useState(0)
+  const chatFindInputRef = useRef<HTMLInputElement | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [shareThreadId, setShareThreadId] = useState<string | null>(null)
@@ -159,6 +175,10 @@ export default function App() {
   const [mergingConflict, setMergingConflict] = useState(false)
   const [prefillSkillId, setPrefillSkillId] = useState('')
   const [ideNotice, setIdeNotice] = useState<{ ok: boolean; msg: string } | null>(null)
+  const [aboutOpen, setAboutOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false)
+  const [runningCmdMap, setRunningCmdMap] = useState<Record<string, { runId?: string; command: string; output: string; running: boolean } | null>>({})
 
   const [runningMap, setRunningMap] = useState<Record<string, ToolTraceItem[]>>({})
   const abortMap = useRef<Map<string, AbortController>>(new Map())
@@ -231,13 +251,16 @@ export default function App() {
           const loadedThreads = disk.threads.map((t) => ({
             ...t,
             worktreeIsolated: t.worktreeIsolated ?? true,
+            reviewOpen:
+              t.reviewOpen !== undefined
+                ? t.reviewOpen
+                : Boolean(openReviewInspectorDefault && t.files.length > 0 && !t.applied && !t.inspectorDismissed),
           }))
           setThreads(loadedThreads)
           const targetId = disk.activeThreadId && loadedThreads.some((t) => t.id === disk.activeThreadId)
             ? disk.activeThreadId
             : loadedThreads[0].id
           setActiveThreadId(targetId)
-          setInspectorOpen(openReviewInspectorDefault)
           const interrupted = loadedThreads.find((t) => t.activeRunCheckpoint && t.activeRunCheckpoint.resumeCount < 2)
           if (interrupted) {
             pendingResumeRef.current = { thread: interrupted, repos: loadedRepos, settings: mergedSettings, skills: mergedSkills }
@@ -332,6 +355,95 @@ export default function App() {
 
   const activeRepo = repos.find((r) => r.id === activeRepoId) ?? repos[0]
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? threads[0]
+  const inspectorOpen = Boolean(activeThread?.reviewOpen)
+  const inspectorTab: 'files' | 'review' | 'git' | 'browser' = activeThread?.reviewTab ?? 'review'
+
+  const chatFindMatches = useMemo(() => {
+    const q = chatFindQuery.trim().toLowerCase()
+    if (!chatFindOpen || !q || !activeThread) return [] as string[]
+    return activeThread.messages
+      .filter((m) => m.content.toLowerCase().includes(q))
+      .map((m) => m.id)
+  }, [chatFindOpen, chatFindQuery, activeThread])
+
+  useEffect(() => {
+    if (!chatFindOpen || chatFindMatches.length === 0) return
+    const safeIdx = ((chatFindIdx % chatFindMatches.length) + chatFindMatches.length) % chatFindMatches.length
+    const msgId = chatFindMatches[safeIdx]
+    const el = document.querySelector(`[data-msg-id="${CSS.escape(msgId)}"]`)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [chatFindOpen, chatFindIdx, chatFindMatches])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const sc = settings.shortcuts
+      if (matchesShortcut(e, getShortcutBinding(sc, 'globalSearch'))) {
+        e.preventDefault()
+        setGlobalSearchOpen((v) => !v)
+        return
+      }
+      if (matchesShortcut(e, getShortcutBinding(sc, 'find'))) {
+        const activeEl = document.activeElement as HTMLElement | null
+        const inFilesPanel =
+          Boolean(activeEl?.closest?.('[data-files-panel]')) ||
+          Boolean(inspectorOpen && inspectorTab === 'files' && activeEl?.closest?.('aside'))
+        if (inFilesPanel) {
+          e.preventDefault()
+          window.dispatchEvent(new CustomEvent('starark:find-in-files'))
+          return
+        }
+        if (view === 'chat') {
+          e.preventDefault()
+          setChatFindOpen(true)
+          window.setTimeout(() => chatFindInputRef.current?.focus(), 20)
+        }
+        return
+      }
+      if (matchesShortcut(e, getShortcutBinding(sc, 'newThread'))) {
+        e.preventDefault()
+        createNewThread()
+        return
+      }
+      if (matchesShortcut(e, getShortcutBinding(sc, 'toggleSidebar'))) {
+        e.preventDefault()
+        setSidebarCollapsed((v) => !v)
+        return
+      }
+      if (matchesShortcut(e, getShortcutBinding(sc, 'openSettings'))) {
+        e.preventDefault()
+        setView((v) => (v === 'settings' ? 'chat' : 'settings'))
+        return
+      }
+      if (matchesShortcut(e, getShortcutBinding(sc, 'toggleInspector'))) {
+        e.preventDefault()
+        toggleInspector()
+        return
+      }
+      if (matchesShortcut(e, getShortcutBinding(sc, 'shortcutsHelp'))) {
+        e.preventDefault()
+        setShortcutsOpen((v) => !v)
+        return
+      }
+      if (e.key === 'Escape') {
+        if (globalSearchOpen) {
+          setGlobalSearchOpen(false)
+        } else if (shortcutsOpen) {
+          setShortcutsOpen(false)
+        } else if (aboutOpen) {
+          setAboutOpen(false)
+        } else if (chatFindOpen) {
+          setChatFindOpen(false)
+        } else if (view === 'settings') {
+          const tag = (document.activeElement as HTMLElement | null)?.tagName
+          if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+            setView('chat')
+          }
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [view, inspectorOpen, inspectorTab, chatFindOpen, shortcutsOpen, aboutOpen, globalSearchOpen, settings.shortcuts])
 
   // Keep empty thread's repo synced with activeRepo
   useEffect(() => {
@@ -410,7 +522,6 @@ export default function App() {
     )
     if (emptyExisting) {
       setActiveThreadId(emptyExisting.id)
-      setInspectorOpen(false)
       setConflictFiles([])
       setView('chat')
       return
@@ -418,7 +529,6 @@ export default function App() {
     const fresh = makeBlankThread(targetRepo)
     setThreads((prev) => [fresh, ...prev])
     setActiveThreadId(fresh.id)
-    setInspectorOpen(false)
     setConflictFiles([])
     setView('chat')
   }
@@ -439,40 +549,67 @@ export default function App() {
 
   const selectThread = (id: string) => {
     setActiveThreadId(id)
-    setInspectorOpen(false)
     setConflictFiles([])
     setView('chat')
   }
 
+  const forkThreadFromMessage = (thread: AgentThread, msgId: string) => {
+    const idx = thread.messages.findIndex((m) => m.id === msgId)
+    const sliced = idx >= 0 ? thread.messages.slice(0, idx + 1) : [...thread.messages]
+    const forked: AgentThread = {
+      ...thread,
+      id: `th-fork-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `${thread.title || '新对话'} (分支)`,
+      messages: sliced,
+      files: [],
+      fileEdits: [],
+      selectedFiles: undefined,
+      applied: false,
+      appliedFiles: undefined,
+      sandbox: 'idle',
+      worktreePath: undefined,
+      inspectorDismissed: false,
+      reviewOpen: false,
+      reviewTab: 'review',
+      error: undefined,
+      activeRunCheckpoint: undefined,
+      updatedAt: now(),
+    }
+    setThreads((prev) => [forked, ...prev])
+    setActiveThreadId(forked.id)
+    setView('chat')
+    setIdeNotice({ ok: true, msg: '已从该消息节点分叉出新对话' })
+    window.setTimeout(() => setIdeNotice(null), 2400)
+  }
+
   const closeInspector = () => {
-    setInspectorOpen(false)
     if (activeThread) {
-      patchThread(activeThread.id, (t) => ({ ...t, inspectorDismissed: true }))
+      patchThread(activeThread.id, (t) => ({ ...t, reviewOpen: false, inspectorDismissed: true }))
     }
   }
 
   const toggleInspector = () => {
+    if (!activeThread) return
     if (inspectorOpen) {
       closeInspector()
     } else {
-      setInspectorOpen(true)
-      if (activeThread) {
-        patchThread(activeThread.id, (t) => ({ ...t, inspectorDismissed: false }))
-      }
+      patchThread(activeThread.id, (t) => ({ ...t, reviewOpen: true, inspectorDismissed: false }))
     }
   }
 
   const openFiles = () => {
-    setInspectorTab('files')
-    setInspectorOpen(true)
+    if (!activeThread) return
+    patchThread(activeThread.id, (t) => ({ ...t, reviewTab: 'files', reviewOpen: true }))
   }
 
   const openReview = () => {
-    setInspectorTab('review')
-    setInspectorOpen(true)
-    if (activeThread) {
-      patchThread(activeThread.id, (t) => ({ ...t, inspectorDismissed: false }))
-    }
+    if (!activeThread) return
+    patchThread(activeThread.id, (t) => ({ ...t, reviewTab: 'review', reviewOpen: true, inspectorDismissed: false }))
+  }
+
+  const openBrowser = () => {
+    if (!activeThread) return
+    patchThread(activeThread.id, (t) => ({ ...t, reviewTab: 'browser', reviewOpen: true }))
   }
 
   const archiveThread = (id: string, archived: boolean) => {
@@ -482,11 +619,9 @@ export default function App() {
         const nextActive = next.find((t) => !t.archived)
         if (nextActive) {
           setActiveThreadId(nextActive.id)
-          setInspectorOpen(false)
         } else {
           const fresh = makeBlankThread(activeRepo)
           setActiveThreadId(fresh.id)
-          setInspectorOpen(false)
           return [fresh, ...next]
         }
       }
@@ -504,6 +639,17 @@ export default function App() {
     const clean = title.trim()
     if (!clean) return
     patchThread(id, (t) => ({ ...t, title: clean }))
+  }
+
+  const renameRepo = (repoId: string, nextName: string) => {
+    const clean = nextName.trim()
+    if (!clean) return
+    const target = repos.find((r) => r.id === repoId)
+    if (!target) return
+    setRepos((prev) => prev.map((r) => (r.id === repoId ? { ...r, name: clean } : r)))
+    setThreads((prev) => prev.map((t) => (t.repoPath === target.path ? { ...t, repoName: clean } : t)))
+    setIdeNotice({ ok: true, msg: `已将项目显示名称更新为「${clean}」` })
+    window.setTimeout(() => setIdeNotice(null), 2200)
   }
 
   const deleteThread = (id: string) => {
@@ -524,13 +670,11 @@ export default function App() {
       if (rest.length === 0) {
         const fresh = makeBlankThread(activeRepo)
         setActiveThreadId(fresh.id)
-        setInspectorOpen(false)
         return [fresh]
       }
       if (activeThreadId === id) {
         const nextActive = visibleRest[0] ?? rest[0]
         setActiveThreadId(nextActive.id)
-        setInspectorOpen(false)
       }
       return rest
     })
@@ -595,6 +739,9 @@ export default function App() {
         },
         onTraceUpdate: (traces) => {
           setRunningMap((prev) => ({ ...prev, [threadId]: traces }))
+        },
+        onCommandStream: (info) => {
+          setRunningCmdMap((prev) => ({ ...prev, [threadId]: info }))
         },
         onWorkspaceUpdate: (files, fileEdits, autoApplied) => {
           patchThread(threadId, (t) => ({
@@ -666,6 +813,7 @@ export default function App() {
         editedFiles: res.files.map((f) => f.file),
         evidence: res.evidence,
         unverifiedEdits: res.unverifiedEdits,
+        intentMode: res.intentMode,
         error: res.ok ? undefined : res.error,
         errorCode: res.ok ? undefined : res.errorCode,
         usage: res.usage,
@@ -760,7 +908,7 @@ export default function App() {
 
   const sendMessageToThread = async (
     thread: AgentThread,
-    params: { text: string; mentionedFiles: string[]; images?: ImageAttachment[]; skill?: Skill },
+    params: { text: string; mentionedFiles: string[]; images?: ImageAttachment[]; skill?: Skill; forceIntentMode?: 'qa' | 'readonly' | 'coding' },
   ) => {
     const threadRepo = repos.find((r) => r.path === thread.repoPath) ?? activeRepo
     if (!threadRepo || runningMap[thread.id]) return
@@ -773,6 +921,14 @@ export default function App() {
       mentionedFiles: params.mentionedFiles.length > 0 ? params.mentionedFiles : undefined,
       images: params.images && params.images.length > 0 ? params.images : undefined,
       skillName: params.skill?.name,
+    }
+
+    if (thread.writeMode === 'auto' && threadRepo.hasGit && !thread.snapshotRef) {
+      void manageGitSnapshot({ path: threadRepo.path, action: 'create' }).then((snap) => {
+        if (snap.ok && snap.ref) {
+          patchThread(thread.id, (t) => ({ ...t, snapshotRef: { ref: snap.ref, time: now() } }))
+        }
+      })
     }
 
     const isFirstTurn = thread.messages.length === 0
@@ -813,6 +969,8 @@ export default function App() {
         existingWorktreePath: thread.worktreePath,
         multiAgent: thread.multiAgent,
         skill: params.skill,
+        skills: skillList,
+        forceIntentMode: params.forceIntentMode,
       },
       params.skill,
     )
@@ -957,7 +1115,6 @@ export default function App() {
     const fresh = makeBlankThread(targetRepo)
     setThreads((prev) => [fresh, ...prev])
     setActiveThreadId(fresh.id)
-    setInspectorOpen(false)
     setView('chat')
     setNotifications((n) => n.map((x) => (x.id === item.id ? { ...x, unread: false } : x)))
     void sendMessageToThread(fresh, { text: item.fixPrompt, mentionedFiles: [] })
@@ -1014,7 +1171,6 @@ export default function App() {
     const fresh = makeBlankThread(targetRepo)
     setThreads((prev) => [fresh, ...prev])
     setActiveThreadId(fresh.id)
-    setInspectorOpen(false)
     setView('chat')
     setHandoverSeed({ id: Date.now(), threadId: fresh.id, text: buildHandoverPrompt(thread) })
   }
@@ -1233,9 +1389,9 @@ export default function App() {
       worktreePath: undefined,
       sandbox: 'idle',
       inspectorDismissed: true,
+      reviewOpen: false,
       error: undefined,
     }))
-    setInspectorOpen(false)
   }
 
   const commitThreadChanges = async (msg: string) => {
@@ -1416,6 +1572,137 @@ export default function App() {
 
       const target = e.target as HTMLElement | null
       const snap = persistSnapshotRef.current
+      const fileEl = target?.closest<HTMLElement>('[data-file-path]')
+      const filePath = fileEl?.dataset.filePath
+      const dirEl = !filePath ? target?.closest<HTMLElement>('[data-dir-path]') : null
+      const dirPath = dirEl?.dataset.dirPath
+
+      if (filePath || dirPath) {
+        const relPath = filePath || dirPath || ''
+        const isDir = Boolean(dirPath && !filePath)
+        const baseRepoPath = (snap.threads.find((t) => t.id === snap.activeThreadId)?.repoPath || activeRepo?.path || '').replace(/[\\/]+$/, '')
+        const absPath = baseRepoPath ? `${baseRepoPath}/${relPath}` : relPath
+        const execContextCmd = async (label: string, cmd: string) => {
+          setIdeNotice({ ok: true, msg: `正在执行 ${label}…` })
+          const res = await runRepoCommand(baseRepoPath, cmd)
+          const preview = (res.stdout || res.stderr || '').trim().split(/\r?\n/).slice(-2).join(' | ').slice(0, 120)
+          setIdeNotice({
+            ok: res.ok,
+            msg: res.ok ? `${label} 完成${preview ? `: ${preview}` : ''}` : `${label} 失败 (${res.exitCode})${preview ? `: ${preview}` : ''}`,
+          })
+          window.setTimeout(() => setIdeNotice(null), 4000)
+        }
+
+        const specialItems: { id: string; label: string; icon: JSX.Element; onSelect: () => void; dividerAfter?: boolean }[] = []
+        if (!isDir) {
+          const lower = relPath.toLowerCase()
+          const baseName = lower.split('/').pop() || lower
+          if (baseName === 'package.json') {
+            specialItems.push(
+              {
+                id: 'pkg-install',
+                label: '安装依赖 (npm install)',
+                icon: <Play size={13} />,
+                onSelect: () => void execContextCmd('npm install', 'npm install'),
+              },
+              {
+                id: 'pkg-build',
+                label: '运行构建 (npm run build)',
+                icon: <Play size={13} />,
+                onSelect: () => void execContextCmd('npm run build', 'npm run build'),
+              },
+              {
+                id: 'pkg-tsc',
+                label: '类型检查 (tsc --noEmit)',
+                icon: <Play size={13} />,
+                onSelect: () => void execContextCmd('tsc --noEmit', 'npx tsc --noEmit'),
+                dividerAfter: true,
+              },
+            )
+          } else if (/\.(test|spec)\.(ts|tsx|js|jsx|mjs)$/.test(lower)) {
+            specialItems.push({
+              id: 'run-test-file',
+              label: `运行测试 (${relPath.split('/').pop()})`,
+              icon: <Play size={13} />,
+              onSelect: () => void execContextCmd('运行测试', `npx vitest run "${relPath}"`),
+              dividerAfter: true,
+            })
+          } else if (lower.endsWith('.py')) {
+            specialItems.push({
+              id: 'run-py-file',
+              label: '运行 Python 脚本',
+              icon: <Play size={13} />,
+              onSelect: () => void execContextCmd('Python 脚本', `python "${relPath}"`),
+              dividerAfter: true,
+            })
+          } else if (lower.endsWith('.sh') || lower.endsWith('.ps1')) {
+            specialItems.push({
+              id: 'run-shell-file',
+              label: '运行脚本文件',
+              icon: <Play size={13} />,
+              onSelect: () =>
+                void execContextCmd(
+                  '运行脚本',
+                  lower.endsWith('.ps1') ? `powershell -ExecutionPolicy Bypass -File "${relPath}"` : `bash "${relPath}"`,
+                ),
+              dividerAfter: true,
+            })
+          } else if (lower.endsWith('.md') || lower.endsWith('.mdx')) {
+            specialItems.push({
+              id: 'preview-md-file',
+              label: '预览 Markdown',
+              icon: <Eye size={13} />,
+              onSelect: () => {
+                if (activeThread) {
+                  patchThread(activeThread.id, (t) => ({ ...t, reviewTab: 'files', reviewOpen: true }))
+                }
+                window.setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('starark:open-file', { detail: { file: relPath, preview: true } }))
+                }, 40)
+              },
+              dividerAfter: true,
+            })
+          }
+        }
+
+        setContextMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items: [
+            {
+              id: 'mention-in-chat',
+              label: isDir ? '将目录添加到聊天 (@引用)' : '添加到聊天 (@引用)',
+              icon: isDir ? <FolderOpen size={13} /> : <FileCode2 size={13} />,
+              onSelect: () => {
+                setMentionSeed({ id: Date.now(), file: relPath })
+                setView('chat')
+              },
+              dividerAfter: specialItems.length === 0,
+            },
+            ...specialItems,
+            {
+              id: 'open-in-ide',
+              label: `在 ${settings.ide} 中打开`,
+              icon: <ExternalLink size={13} />,
+              onSelect: () => void handleOpenIde(baseRepoPath, relPath, 1),
+            },
+            {
+              id: 'copy-rel-path',
+              label: '复制相对路径',
+              icon: <Copy size={13} />,
+              onSelect: () => void copyTextToClipboard(relPath),
+            },
+            {
+              id: 'copy-abs-path',
+              label: '复制绝对路径',
+              icon: <Copy size={13} />,
+              onSelect: () => void copyTextToClipboard(absPath),
+            },
+          ],
+        })
+        return
+      }
+
       const threadEl = target?.closest<HTMLElement>('[data-thread-id]')
       const threadId = threadEl?.dataset.threadId
 
@@ -1670,7 +1957,6 @@ export default function App() {
     setSettings(defaultSettings)
     setNotifications(initialNotifications)
     setWatchActive(false)
-    setInspectorOpen(false)
     setView('chat')
     setSavedAt(now())
   }
@@ -1770,6 +2056,7 @@ export default function App() {
         onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
         sidebarCollapsed={sidebarCollapsed}
         onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+        onOpenGlobalSearch={() => setGlobalSearchOpen(true)}
       />
 
       {ideNotice && (
@@ -1830,6 +2117,7 @@ export default function App() {
             onCloseMobile={() => setMobileSidebarOpen(false)}
             onNewThread={createNewThread}
             onNewThreadForRepo={createNewThreadForRepo}
+            onRenameRepo={renameRepo}
             onSelectThread={selectThread}
             onDeleteThread={deleteThread}
             onArchiveThread={archiveThread}
@@ -1840,11 +2128,71 @@ export default function App() {
             onAddSkill={handleAddSkill}
             onOpenSettings={() => setView('settings')}
             onOpenOnboarding={() => setOnboardingOpen(true)}
+            onOpenAbout={() => setAboutOpen(true)}
           />
         </ErrorBoundary>
 
         {view === 'chat' && activeThread && (
-          <>
+          <div className="relative flex flex-1 min-w-0 min-h-0">
+            {chatFindOpen && (
+              <div className="absolute right-4 top-3 z-40 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 shadow-lg backdrop-blur">
+                <Search size={13} className="text-slate-400 shrink-0" />
+                <input
+                  ref={chatFindInputRef}
+                  type="text"
+                  value={chatFindQuery}
+                  onChange={(e) => {
+                    setChatFindQuery(e.target.value)
+                    setChatFindIdx(0)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      if (chatFindMatches.length > 0) {
+                        setChatFindIdx((i) => (e.shiftKey ? i - 1 : i + 1))
+                      }
+                    } else if (e.key === 'Escape') {
+                      setChatFindOpen(false)
+                    }
+                  }}
+                  placeholder="在当前对话中查找..."
+                  className="w-44 bg-transparent text-[12px] text-slate-800 placeholder:text-slate-400 outline-none"
+                />
+                <span className="text-[11px] tabular-nums text-slate-400 min-w-[36px] text-center">
+                  {chatFindQuery.trim()
+                    ? chatFindMatches.length > 0
+                      ? `${(((chatFindIdx % chatFindMatches.length) + chatFindMatches.length) % chatFindMatches.length) + 1}/${chatFindMatches.length}`
+                      : '0/0'
+                    : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => chatFindMatches.length > 0 && setChatFindIdx((i) => i - 1)}
+                  disabled={chatFindMatches.length === 0}
+                  className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+                  title="上一处"
+                >
+                  <ChevronUp size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => chatFindMatches.length > 0 && setChatFindIdx((i) => i + 1)}
+                  disabled={chatFindMatches.length === 0}
+                  className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+                  title="下一处"
+                >
+                  <ChevronDown size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChatFindOpen(false)}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  title="关闭 (Esc)"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
             <ErrorBoundary name="对话主画布" runningCount={runningThreadIds.length} resetKey={activeThread.id}>
               <ChatThreadView
                 thread={activeThread}
@@ -1855,11 +2203,35 @@ export default function App() {
                 prefillSkillId={prefillSkillId}
                 running={isCurrentRunning}
                 liveTraces={runningMap[activeThread.id] ?? []}
+                runningCmd={runningCmdMap[activeThread.id] ?? null}
+                onKillCommand={(rid) => void killRepoCommand(rid)}
                 inspectorOpen={inspectorOpen}
                 concurrentConflicts={concurrentConflicts}
+                chatFindQuery={chatFindOpen ? chatFindQuery : ''}
                 onToggleInspector={toggleInspector}
                 onOpenFiles={openFiles}
                 onOpenReview={openReview}
+                onOpenBrowser={openBrowser}
+                onRestoreSnapshot={async () => {
+                  if (!activeThread.snapshotRef) return
+                  const r = await manageGitSnapshot({
+                    path: activeThread.repoPath,
+                    action: 'restore',
+                    ref: activeThread.snapshotRef.ref,
+                  })
+                  setIdeNotice({ ok: r.ok, msg: r.message })
+                  window.setTimeout(() => setIdeNotice(null), 2800)
+                }}
+                onSwitchToCodingMode={() => {
+                  const lastUser = [...activeThread.messages].reverse().find((m) => m.role === 'user')
+                  if (lastUser) {
+                    void sendMessageToThread(activeThread, {
+                      text: lastUser.content,
+                      mentionedFiles: lastUser.mentionedFiles ?? [],
+                      forceIntentMode: 'coding',
+                    })
+                  }
+                }}
                 onAssignRepo={(rid) => assignThreadRepo(activeThread.id, rid)}
                 onToggleWorktreeIsolated={() =>
                   patchThread(activeThread.id, (t) => ({ ...t, worktreeIsolated: !t.worktreeIsolated }))
@@ -1869,6 +2241,13 @@ export default function App() {
                 }
                 onCompactContext={() => handleCompactContext(activeThread.id)}
                 onHandoverNewThread={() => handleHandoverNewThread(activeThread)}
+                onForkFromMessage={(msgId) => forkThreadFromMessage(activeThread, msgId)}
+                onBranchChanged={(branch, notice, ok = true) => {
+                  patchThread(activeThread.id, (t) => ({ ...t, branch }))
+                  setRepos((prev) => prev.map((r) => (r.path === activeThread.repoPath ? { ...r, branch } : r)))
+                  setIdeNotice({ ok, msg: notice })
+                  window.setTimeout(() => setIdeNotice(null), 2800)
+                }}
                 onChangeWriteMode={(mode) => patchThread(activeThread.id, (t) => ({ ...t, writeMode: mode }))}
                 onToggleAlignFirst={() => patchThread(activeThread.id, (t) => ({ ...t, alignFirst: !t.alignFirst }))}
                 onSend={(p) => void sendMessageToThread(activeThread, p)}
@@ -1895,13 +2274,21 @@ export default function App() {
               <>
                 <div
                   className="fixed inset-0 z-30 bg-slate-900/20 lg:hidden"
-                  onClick={closeInspector}
+                  onClick={() => {
+                    if (inspectorTab === 'review' && activeThread.files.length > 0 && !activeThread.applied) return
+                    closeInspector()
+                  }}
                 />
                 <ErrorBoundary name="变更审查台" runningCount={runningThreadIds.length} resetKey={activeThread.id}>
                   <ChangesInspector
                     thread={activeThread}
+                    settings={settings}
                     activeTab={inspectorTab}
-                    onChangeTab={setInspectorTab}
+                    onChangeTab={(tab) => patchThread(activeThread.id, (t) => ({ ...t, reviewTab: tab, reviewOpen: true }))}
+                    onNotice={(msg, ok = true) => {
+                      setIdeNotice({ ok, msg })
+                      window.setTimeout(() => setIdeNotice(null), 2600)
+                    }}
                     onMentionFile={(file) => setMentionSeed({ id: Date.now(), file })}
                     fontSize={settings.fontSize}
                     ideName={settings.ide}
@@ -1924,7 +2311,7 @@ export default function App() {
                 </ErrorBoundary>
               </>
             )}
-          </>
+          </div>
         )}
 
         {view === 'skill' && activeSkill && (
@@ -1960,6 +2347,7 @@ export default function App() {
               repos={repos}
               onRemoveRepo={removeRepo}
               onOpenOnboarding={() => setOnboardingOpen(true)}
+              onClose={() => setView('chat')}
             />
           </ErrorBoundary>
         )}
@@ -1969,6 +2357,36 @@ export default function App() {
         const target = threads.find((t) => t.id === shareThreadId)
         return target ? <ShareThreadModal thread={target} onClose={() => setShareThreadId(null)} /> : null
       })()}
+      {globalSearchOpen && (
+        <GlobalSearchModal
+          threads={threads}
+          onClose={() => setGlobalSearchOpen(false)}
+          onSelectResult={(tid, msgId) => {
+            selectThread(tid)
+            if (msgId) {
+              window.setTimeout(() => {
+                document.querySelector(`[data-msg-id="${CSS.escape(msgId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+              }, 80)
+            }
+          }}
+        />
+      )}
+      {shortcutsOpen && (
+        <ShortcutsModal
+          shortcuts={settings.shortcuts}
+          onClose={() => setShortcutsOpen(false)}
+          onOpenSettingsShortcuts={() => setView('settings')}
+        />
+      )}
+      {aboutOpen && (
+        <AboutModal
+          repos={repos}
+          settings={settings}
+          threadCount={threads.length}
+          onClose={() => setAboutOpen(false)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+        />
+      )}
 
       {renameModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/25 flex items-center justify-center p-4" onMouseDown={() => setRenameModal(null)}>

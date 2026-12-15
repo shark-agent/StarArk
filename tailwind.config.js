@@ -1,0 +1,1 @@
+export default { content: ['./index.html','./src/**/*.{ts,tsx}'], theme: { extend: { colors: { canvas: '#F7F8FA' }, fontFamily: { sans: ['Inter','PingFang SC','Microsoft YaHei','system-ui','sans-serif'], mono: ['JetBrains Mono','Consolas','monospace'] } } }, plugins: [] }

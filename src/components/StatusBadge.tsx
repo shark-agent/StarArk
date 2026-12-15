@@ -11,8 +11,8 @@ const map: Record<TaskStatus, { label: string; cls: string; dot: string }> = {
 export default function StatusBadge({ status }: { status: TaskStatus }) {
   const m = map[status]
   return (
-    <span className={`inline-flex items-center gap-1.5 h-5 px-2 rounded-full border text-[11px] font-medium ${m.cls}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} />
+    <span className={`inline-flex items-center gap-1.5 h-5 px-2 rounded-full border text-[11px] font-medium whitespace-nowrap shrink-0 ${m.cls}`}>
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${m.dot}`} />
       {m.label}
     </span>
   )

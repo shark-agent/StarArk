@@ -1,9 +1,18 @@
 import { useState } from 'react'
-import { AlertCircle, Check, Cpu, Eye, EyeOff, FolderGit2, FolderPlus, Laptop, Plus, RefreshCw, ShieldAlert, Sparkles, X } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Check, Cpu, Eye, EyeOff, FolderGit2, FolderPlus, Keyboard, Laptop, Plus, RefreshCw, RotateCcw, ShieldAlert, Sparkles, X } from 'lucide-react'
 import type { ModelProvider, ModelStrength, ProviderKind, RepoItem, SecurityLevel, Skill, StageRoute, WorkbenchSettings } from '../types/agent'
 import { fetchProviderModelsRemote, providerKind } from '../utils/desktopApi'
 import { applyRuleCleanup, auditSkillsAndRules } from '../utils/ruleAudit'
+import {
+  DEFAULT_SHORTCUTS,
+  SHORTCUT_METAS,
+  formatShortcutLabel,
+  getShortcutBinding,
+  recordShortcutFromEvent,
+  type ShortcutActionId,
+} from '../utils/shortcuts'
 import { SelectMenu, Switch } from './ui/Controls'
+import { Tooltip } from './ui/Tooltip'
 
 interface Props {
   settings: WorkbenchSettings
@@ -16,6 +25,7 @@ interface Props {
   repos: RepoItem[]
   onRemoveRepo: (id: string) => void
   onOpenOnboarding: () => void
+  onClose: () => void
 }
 
 const tabs = [
@@ -23,6 +33,7 @@ const tabs = [
   { id: 'repo', label: '仓库与沙箱', icon: FolderGit2 },
   { id: 'security', label: '权限与安全红线', icon: ShieldAlert },
   { id: 'desktop', label: '桌面端与偏好', icon: Laptop },
+  { id: 'shortcuts', label: '快捷键', icon: Keyboard },
 ] as const
 
 type TabId = (typeof tabs)[number]['id']
@@ -49,7 +60,7 @@ function validateProviderInput(p: ModelProvider): string | null {
   return null
 }
 
-export default function SettingsView({ settings, skills = [], savedAt, onSaveNow, onResetAll, onChange, onUpdateSkills, repos, onRemoveRepo, onOpenOnboarding }: Props) {
+export default function SettingsView({ settings, skills = [], savedAt, onSaveNow, onResetAll, onChange, onUpdateSkills, repos, onRemoveRepo, onOpenOnboarding, onClose }: Props) {
   const [tab, setTab] = useState<TabId>('model')
   const [justSaved, setJustSaved] = useState(false)
   const [selectedPid, setSelectedPid] = useState<string>(settings.providers[0]?.id ?? '')
@@ -68,6 +79,8 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
   const [pathErr, setPathErr] = useState('')
   const [ruleSweepNote, setRuleSweepNote] = useState('')
   const [selectedFindingIds, setSelectedFindingIds] = useState<string[] | null>(null)
+  const [recordingId, setRecordingId] = useState<ShortcutActionId | null>(null)
+  const [shortcutErr, setShortcutErr] = useState('')
 
   const ruleAudit = auditSkillsAndRules(skills, settings.defaultTestCmd)
   const activeFindingIds = selectedFindingIds ?? ruleAudit.findings.map((f) => f.id)
@@ -231,10 +244,21 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
 
   return (
     <main className="flex-1 min-w-0 overflow-y-auto bg-white">
-      <div className="max-w-[980px] mx-auto px-4 sm:px-8 pt-6 sm:pt-7 pb-24 fade-up">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="max-w-[980px] mx-auto px-4 sm:px-8 pb-24 fade-up">
+        <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-100 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-5 sm:pt-6 pb-4 flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-[20px] font-bold text-slate-900">设置中心</h1>
+            <div className="flex items-center gap-2.5">
+              <Tooltip content="返回对话主界面" shortcut="Esc">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+                >
+                  <ArrowLeft size={13} /> 返回对话
+                </button>
+              </Tooltip>
+              <h1 className="text-[20px] font-bold text-slate-900">设置中心</h1>
+            </div>
             <p className="mt-1 text-xs text-slate-500">管理多家模型供应商与模型库、按任务阶段配置推理强度，以及沙箱与安全红线</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -347,17 +371,17 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               />
                               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5">
                                 {strengths.map((s) => (
-                                  <button
-                                    key={s.v}
-                                    type="button"
-                                    title={s.tip}
-                                    onClick={() => updateRoute(st.key, { strength: s.v })}
-                                    className={`px-2.5 h-7 rounded-md text-[11px] transition ${
-                                      route.strength === s.v ? 'bg-white text-slate-900 shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-700'
-                                    }`}
-                                  >
-                                    {s.label}
-                                  </button>
+                                  <Tooltip key={s.v} content={s.tip}>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateRoute(st.key, { strength: s.v })}
+                                      className={`px-2.5 h-7 rounded-md text-[11px] transition ${
+                                        route.strength === s.v ? 'bg-white text-slate-900 shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-700'
+                                      }`}
+                                    >
+                                      {s.label}
+                                    </button>
+                                  </Tooltip>
                                 ))}
                               </div>
                             </div>
@@ -366,6 +390,65 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                       })}
                     </div>
                   )}
+
+                  <div className="rounded-lg border border-slate-200 bg-[#FBFBFC] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-slate-900">备用降级路由（Fallback）</div>
+                        <div className="text-[11px] text-slate-500">主力模型触发 429 限流或超时重试失败时，自动切换至该备用模型无缝接管</div>
+                      </div>
+                      {settings.fallbackRoute?.providerId && (
+                        <button
+                          type="button"
+                          onClick={() => onChange({ fallbackRoute: undefined })}
+                          className="text-[11px] text-slate-400 hover:text-rose-600"
+                        >
+                          清除
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <SelectMenu
+                        value={settings.fallbackRoute?.providerId ?? ''}
+                        options={[
+                          { value: '', label: '未启用备用路由' },
+                          ...enabledProviders.map((p) => ({ value: p.id, label: p.name })),
+                        ]}
+                        onChange={(pid) => {
+                          if (!pid) {
+                            onChange({ fallbackRoute: undefined })
+                            return
+                          }
+                          const p = enabledProviders.find((x) => x.id === pid)
+                          onChange({
+                            fallbackRoute: {
+                              providerId: pid,
+                              model: p?.models[0] ?? '',
+                              strength: 'medium',
+                            },
+                          })
+                        }}
+                      />
+                      <SelectMenu
+                        value={settings.fallbackRoute?.model ?? ''}
+                        options={(
+                          enabledProviders.find((x) => x.id === settings.fallbackRoute?.providerId)?.models ?? []
+                        ).map((m) => ({ value: m, label: m }))}
+                        placeholder="选择备用模型..."
+                        emptyText="请先选择启用了模型的供应商"
+                        onChange={(m) =>
+                          settings.fallbackRoute?.providerId &&
+                          onChange({
+                            fallbackRoute: {
+                              providerId: settings.fallbackRoute.providerId,
+                              model: m,
+                              strength: settings.fallbackRoute.strength ?? 'medium',
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                     <div>
@@ -486,6 +569,50 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                                 </button>
                               )}
                             </div>
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-3">
+                          <label className="block">
+                            <span className="text-[11px] text-slate-500">输入参考单价 (每百万 Tokens，可选)</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="默认按模型自动估算"
+                              value={activeProvider.priceInPerM ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value === '' ? undefined : Number(e.target.value)
+                                patchProvider(activeProvider.id, (x) => ({ ...x, priceInPerM: Number.isFinite(val) ? val : undefined }))
+                              }}
+                              className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-mono outline-none focus:border-slate-400"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] text-slate-500">输出参考单价 (每百万 Tokens，可选)</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="默认按模型自动估算"
+                              value={activeProvider.priceOutPerM ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value === '' ? undefined : Number(e.target.value)
+                                patchProvider(activeProvider.id, (x) => ({ ...x, priceOutPerM: Number.isFinite(val) ? val : undefined }))
+                              }}
+                              className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-mono outline-none focus:border-slate-400"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[11px] text-slate-500">计费币种</span>
+                            <select
+                              value={activeProvider.priceCurrency ?? '¥'}
+                              onChange={(e) => patchProvider(activeProvider.id, (x) => ({ ...x, priceCurrency: e.target.value as '¥' | '$' }))}
+                              className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs outline-none focus:border-slate-400"
+                            >
+                              <option value="¥">人民币 (¥)</option>
+                              <option value="$">美元 ($)</option>
+                            </select>
                           </label>
                         </div>
 
@@ -789,6 +916,30 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                     <Switch checked={settings[item.k]} onChange={(v) => onChange({ [item.k]: v })} label={item.title} />
                   </div>
                 ))}
+                <div className="flex items-center justify-between pt-2 border-b border-slate-100 pb-4">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">界面外观主题</div>
+                    <div className="text-[11px] text-slate-500">支持浅色、深色或自动跟随操作系统外观</div>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1 gap-1 shrink-0">
+                    {([
+                      { v: 'light', l: '浅色' },
+                      { v: 'dark', l: '深色' },
+                      { v: 'system', l: '跟随系统' },
+                    ] as const).map((opt) => (
+                      <button
+                        key={opt.v}
+                        type="button"
+                        onClick={() => onChange({ theme: opt.v })}
+                        className={`px-3 h-7 rounded-md text-xs transition ${
+                          (settings.theme ?? 'light') === opt.v ? 'bg-white text-slate-900 shadow-sm font-medium' : 'text-slate-500 hover:text-slate-700'
+                        }`}
+                      >
+                        {opt.l}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="flex items-center justify-between pt-2">
                   <div>
                     <div className="text-xs font-semibold text-slate-800">Diff 代码预览字号</div>
@@ -811,6 +962,116 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                       </button>
                     ))}
                   </div>
+                </div>
+              </section>
+            )}
+
+            {tab === 'shortcuts' && (
+              <section className="rounded-xl border border-slate-200 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900">键盘快捷键配置</h2>
+                    <p className="text-[11.5px] text-slate-500 mt-0.5">点击任意快捷键右侧按钮后直接按下新组合键（需包含 Ctrl / ⌘ / Alt），按 Esc 取消录入</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShortcutErr('')
+                      setRecordingId(null)
+                      onChange({ shortcuts: { ...DEFAULT_SHORTCUTS } })
+                    }}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-600 hover:bg-slate-50"
+                  >
+                    <RotateCcw size={11} /> 恢复默认快捷键
+                  </button>
+                </div>
+
+                {shortcutErr && (
+                  <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] text-rose-700">
+                    <AlertCircle size={13} className="shrink-0" />
+                    <span>{shortcutErr}</span>
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-slate-200/90 divide-y divide-slate-100">
+                  {SHORTCUT_METAS.map((meta) => {
+                    const binding = getShortcutBinding(settings.shortcuts, meta.id)
+                    const isRecording = recordingId === meta.id
+                    const isCustom = binding !== meta.defaultBinding
+                    return (
+                      <div key={meta.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                        <div>
+                          <div className="font-medium text-slate-800">{meta.label}</div>
+                          <div className="text-[10.5px] text-slate-400">{meta.group}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShortcutErr('')
+                              setRecordingId(isRecording ? null : meta.id)
+                            }}
+                            onKeyDown={(e) => {
+                              if (!isRecording) return
+                              e.preventDefault()
+                              e.stopPropagation()
+                              if (e.key === 'Escape') {
+                                setRecordingId(null)
+                                return
+                              }
+                              const nextBinding = recordShortcutFromEvent(e.nativeEvent)
+                              if (!nextBinding) {
+                                setShortcutErr('快捷键需包含 Ctrl / ⌘ / Alt 等修饰键')
+                                return
+                              }
+                              const conflict = SHORTCUT_METAS.find(
+                                (other) => other.id !== meta.id && getShortcutBinding(settings.shortcuts, other.id) === nextBinding,
+                              )
+                              if (conflict) {
+                                setShortcutErr(`组合键 ${formatShortcutLabel(nextBinding)} 与「${conflict.label}」冲突`)
+                                return
+                              }
+                              setShortcutErr('')
+                              onChange({
+                                shortcuts: {
+                                  ...(settings.shortcuts ?? DEFAULT_SHORTCUTS),
+                                  [meta.id]: nextBinding,
+                                },
+                              })
+                              setRecordingId(null)
+                            }}
+                            className={`h-7 min-w-[92px] px-2.5 rounded-lg border font-mono text-[11px] transition ${
+                              isRecording
+                                ? 'border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-100'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {isRecording ? '请按键…' : formatShortcutLabel(binding)}
+                          </button>
+                          {isCustom && (
+                            <Tooltip content={`恢复默认 (${formatShortcutLabel(meta.defaultBinding)})`}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShortcutErr('')
+                                  onChange({
+                                    shortcuts: {
+                                      ...(settings.shortcuts ?? DEFAULT_SHORTCUTS),
+                                      [meta.id]: meta.defaultBinding,
+                                    },
+                                  })
+                                }}
+                                aria-label={`恢复 ${meta.label} 默认快捷键`}
+                                className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                              >
+                                <RotateCcw size={12} />
+                              </button>
+                            </Tooltip>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               </section>
             )}

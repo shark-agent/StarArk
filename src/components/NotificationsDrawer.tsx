@@ -1,0 +1,119 @@
+import { useState } from 'react'
+import { AlertCircle, ArrowRight, CheckCircle2, Download, Info, Sparkles, X } from 'lucide-react'
+import type { AuditLog, NotificationItem } from '../types/agent'
+import { downloadAuditReport } from '../utils/auditReport'
+
+interface Props {
+  open: boolean
+  onClose: () => void
+  notifications: NotificationItem[]
+  onMarkAllRead: () => void
+  onJumpTask: (taskId: string) => void
+  onFixFromAlert?: (item: NotificationItem) => void
+  globalAudit: { taskNo: string; log: AuditLog }[]
+}
+
+export default function NotificationsDrawer({ open, onClose, notifications, onMarkAllRead, onJumpTask, onFixFromAlert, globalAudit }: Props) {
+  const [tab, setTab] = useState<'notify' | 'audit'>('notify')
+  const [exported, setExported] = useState(false)
+
+  if (!open) return null
+
+  const icon = (k: NotificationItem['kind']) =>
+    k === 'alert' ? <AlertCircle size={15} className="text-amber-500 shrink-0 mt-0.5" />
+      : k === 'success' ? <CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />
+        : <Info size={15} className="text-blue-600 shrink-0 mt-0.5" />
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/15 flex justify-end" onMouseDown={onClose}>
+      <div className="w-[min(94vw,400px)] h-full bg-white border-l border-slate-200 shadow-2xl flex flex-col fade-up" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="px-5 h-14 border-b border-slate-100 flex items-center justify-between">
+          <div className="flex gap-4">
+            <button onClick={() => setTab('notify')} className={`text-[13px] font-semibold pb-0.5 border-b-2 ${tab === 'notify' ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-400'}`}>
+              实时通知
+            </button>
+            <button onClick={() => setTab('audit')} className={`text-[13px] font-semibold pb-0.5 border-b-2 ${tab === 'audit' ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-400'}`}>
+              全局审计日志 ({globalAudit.length})
+            </button>
+          </div>
+          <button onClick={onClose} aria-label="关闭抽屉" className="p-1 rounded-lg hover:bg-slate-100 text-slate-400"><X size={16} /></button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+          {tab === 'notify' ? (
+            notifications.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-400">暂无实时通知</div>
+            ) : (
+              <>
+                <div className="flex justify-end">
+                  <button onClick={onMarkAllRead} className="text-xs text-slate-900 hover:underline">全部标为已读</button>
+                </div>
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`w-full text-left p-3.5 rounded-xl border transition flex gap-2.5 ${n.unread ? 'bg-blue-50/50 border-blue-200' : 'bg-white border-slate-200'}`}
+                  >
+                    {icon(n.kind)}
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => { if (n.taskId) { onJumpTask(n.taskId); onClose() } }}
+                        className="w-full text-left"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-mono text-slate-400">{n.repo}</span>
+                          <span className="text-[10px] text-slate-400">{n.time}</span>
+                        </div>
+                        <div className="text-xs font-semibold text-slate-900 mt-0.5">{n.title}</div>
+                        <div className="text-[11px] text-slate-500 mt-1 leading-relaxed">{n.desc}</div>
+                      </button>
+                      {n.fixPrompt && onFixFromAlert && (
+                        <button
+                          type="button"
+                          onClick={() => { onFixFromAlert(n); onClose() }}
+                          className="mt-2 h-7 px-2.5 rounded-lg bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-700 inline-flex items-center gap-1"
+                        >
+                          <Sparkles size={11} /> 交给 Agent 自动排查修复 <ArrowRight size={11} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </>
+            )
+          ) : globalAudit.length === 0 ? (
+            <div className="py-12 text-center text-xs text-slate-400">暂无审计日志</div>
+          ) : (
+            globalAudit.map(({ taskNo, log }) => (
+              <div key={`${taskNo}-${log.id}`} className="p-3 rounded-xl border border-slate-100 bg-slate-50/70 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-800"><span className="font-mono text-slate-900 mr-1.5">{taskNo}</span>{log.title}</span>
+                  <span className="font-mono text-[10px] text-slate-400">{log.time}</span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">{log.desc}</div>
+                <div className="text-[10px] text-slate-400 mt-0.5">执行方：{log.actor}</div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {tab === 'audit' && (
+          <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-emerald-600">{exported ? `已导出 ${globalAudit.length} 条审计记录` : '保留本地真实执行审计流水'}</span>
+            <button
+              disabled={globalAudit.length === 0}
+              onClick={() => {
+                downloadAuditReport(globalAudit)
+                setExported(true)
+                setTimeout(() => setExported(false), 2200)
+              }}
+              className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+            >
+              <Download size={13} /> 导出审计报告
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

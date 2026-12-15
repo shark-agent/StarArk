@@ -28,6 +28,7 @@ export interface PendingAlignment {
   restatedGoal: string
   question: string
   options: string[]
+  todos?: { id: string; text: string; checked: boolean }[]
   convMessages: { role: 'user' | 'assistant'; content: string }[]
   skillId?: string
   traces: ToolTraceItem[]
@@ -70,6 +71,13 @@ export interface TokenUsage {
   estimated?: boolean
 }
 
+export interface ImageAttachment {
+  id: string
+  name: string
+  mimeType: string
+  dataUrl: string
+}
+
 export interface ChatTurn {
   id: string
   usage?: TokenUsage
@@ -77,11 +85,13 @@ export interface ChatTurn {
   content: string
   time: string
   mentionedFiles?: string[]
+  images?: ImageAttachment[]
   skillName?: string
   traces?: ToolTraceItem[]
   editedFiles?: string[]
   evidence?: EvidenceRecord[]
   unverifiedEdits?: boolean
+  intentMode?: 'qa' | 'readonly' | 'coding'
   error?: string
   errorCode?: ProviderErrorCode
 }
@@ -118,6 +128,10 @@ export interface AgentThread {
   skillId?: string
   approvedCommands?: string[]
   inspectorDismissed?: boolean
+  reviewOpen?: boolean
+  reviewTab?: 'files' | 'review' | 'git' | 'browser'
+  activeTodos?: { id: string; text: string; done: boolean }[]
+  snapshotRef?: { ref: string; time: string }
   archived?: boolean
   pinned?: boolean
   worktreeIsolated?: boolean
@@ -308,6 +322,7 @@ export interface WorkbenchSettings {
     coding: StageRoute
     review: StageRoute
   }
+  fallbackRoute?: StageRoute
   localFallback: boolean
   ide: 'Cursor' | 'VS Code' | 'Zed'
   sandboxMode: 'git worktree' | 'Docker 容器' | '本地隔离目录'
@@ -327,4 +342,5 @@ export interface WorkbenchSettings {
   nativeNotify: boolean
   fontSize: '12px' | '13px' | '14px'
   theme?: 'light' | 'dark' | 'system'
+  shortcuts?: Record<string, string>
 }

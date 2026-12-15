@@ -1,0 +1,1172 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+fn shared_state_path() -> Result<PathBuf, String> {
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .ok_or_else(|| "无法定位用户主目录".to_string())?;
+    let dir = PathBuf::from(home).join(".starark-workbench");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("state.json"))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelsResult {
+    pub ok: bool,
+    pub status: u16,
+    pub latency_ms: u128,
+    pub models: Vec<String>,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoInspectResult {
+    pub ok: bool,
+    pub is_dir: bool,
+    pub has_git: bool,
+    pub has_commits: bool,
+    pub branch: String,
+    pub dirty_count: usize,
+    pub git_user_name: String,
+    pub git_user_email: String,
+    pub remote_url: String,
+    pub tools: Vec<String>,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitActionResult {
+    pub ok: bool,
+    pub message: String,
+}
+
+#[tauri::command]
+fn load_workbench_state() -> Result<Option<String>, String> {
+    let path = shared_state_path()?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    if content.trim().is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(content))
+    }
+}
+
+#[tauri::command]
+fn save_workbench_state(payload: String) -> Result<(), String> {
+    let path = shared_state_path()?;
+    if payload.trim().is_empty() {
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    fs::write(path, payload).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pick_local_folder() -> Option<String> {
+    rfd::FileDialog::new()
+        .pick_folder()
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+fn build_models_url(kind: &str, base_url: &str, api_key: &str) -> String {
+    let base = base_url.trim().trim_end_matches('/');
+    match kind {
+        "ollama" => format!("{base}/api/tags"),
+        "gemini" => format!("{base}/models?key={}", api_key.trim()),
+        _ => format!("{base}/models"),
+    }
+}
+
+fn parse_models(kind: &str, v: &serde_json::Value) -> Vec<String> {
+    match kind {
+        "ollama" => v
+            .get("models")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|m| m.get("name").and_then(|s| s.as_str()).map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        "gemini" => v
+            .get("models")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|m| m.get("name").and_then(|s| s.as_str()))
+                    .map(|s| s.strip_prefix("models/").unwrap_or(s).to_string())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        _ => v
+            .get("data")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|m| m.get("id").and_then(|s| s.as_str()).map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+#[tauri::command]
+async fn fetch_provider_models(
+    kind: String,
+    base_url: String,
+    api_key: String,
+) -> ProviderModelsResult {
+    let url = build_models_url(&kind, &base_url, &api_key);
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            return ProviderModelsResult {
+                ok: false,
+                status: 0,
+                latency_ms: 0,
+                models: vec![],
+                message: format!("HTTP 客户端初始化失败: {e}"),
+            }
+        }
+    };
+
+    let send_one = |target_url: &str| {
+        let mut req = client.get(target_url);
+        match kind.as_str() {
+            "anthropic" => {
+                req = req
+                    .header("x-api-key", api_key.trim())
+                    .header("anthropic-version", "2023-06-01");
+            }
+            "gemini" | "ollama" => {}
+            _ => {
+                if !api_key.trim().is_empty() {
+                    req = req.bearer_auth(api_key.trim());
+                }
+            }
+        }
+        req.send()
+    };
+
+    let t0 = Instant::now();
+    let first = send_one(&url).await;
+    let mut final_resp = match first {
+        Ok(r) => {
+            let st = r.status().as_u16();
+            let txt = r.text().await.unwrap_or_default();
+            (st, txt)
+        }
+        Err(e) => {
+            return ProviderModelsResult {
+                ok: false,
+                status: 0,
+                latency_ms: t0.elapsed().as_millis(),
+                models: vec![],
+                message: format!("网络请求失败: {e}"),
+            }
+        }
+    };
+
+    if (kind == "openai" || kind == "anthropic")
+        && (!(200..300).contains(&final_resp.0) || !final_resp.1.trim_start().starts_with('{'))
+    {
+        if let Ok(parsed_url) = reqwest::Url::parse(base_url.trim()) {
+            if parsed_url.path() == "/" || parsed_url.path().is_empty() {
+                let v1 = format!("{}/v1/models", base_url.trim().trim_end_matches('/'));
+                if let Ok(r2) = send_one(&v1).await {
+                    let st2 = r2.status().as_u16();
+                    let txt2 = r2.text().await.unwrap_or_default();
+                    if (200..300).contains(&st2) || txt2.trim_start().starts_with('{') {
+                        final_resp = (st2, txt2);
+                    }
+                }
+            }
+        }
+    }
+
+    let (status, body_text) = final_resp;
+    let latency_ms = t0.elapsed().as_millis();
+    if !(200..300).contains(&status) {
+        let detail = serde_json::from_str::<serde_json::Value>(&body_text)
+            .ok()
+            .and_then(|j| {
+                j.get("error")
+                    .and_then(|e| e.get("message").or(Some(e)))
+                    .and_then(|m| m.as_str())
+                    .map(String::from)
+            })
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        return ProviderModelsResult {
+            ok: false,
+            status,
+            latency_ms,
+            models: vec![],
+            message: format!("HTTP {status}: {detail}"),
+        };
+    }
+    let json: serde_json::Value = match serde_json::from_str(&body_text) {
+        Ok(v) => v,
+        Err(e) => {
+            return ProviderModelsResult {
+                ok: false,
+                status,
+                latency_ms,
+                models: vec![],
+                message: format!("响应 JSON 解析失败: {e}"),
+            }
+        }
+    };
+    let models = parse_models(&kind, &json);
+    ProviderModelsResult {
+        ok: true,
+        status,
+        latency_ms,
+        message: format!("HTTP {status} · 拉取到 {} 个模型 ({}ms)", models.len(), latency_ms),
+        models,
+    }
+}
+
+fn check_tool(cmd: &str, args: &[&str], label: &str) -> Option<String> {
+    let out = Command::new(cmd).args(args).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).lines().next()?.trim().to_string();
+    Some(format!("{label}: {s}"))
+}
+
+fn git_str(dir: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+#[tauri::command]
+fn inspect_local_repo(path: String) -> RepoInspectResult {
+    let trimmed = path.trim();
+    let p = Path::new(trimmed);
+    let mut tools = Vec::new();
+    if let Some(t) = check_tool("git", &["--version"], "git") {
+        tools.push(t);
+    }
+    if let Some(t) = check_tool("node", &["-v"], "node") {
+        tools.push(t);
+    }
+    if let Some(t) = check_tool("cargo", &["-V"], "cargo") {
+        tools.push(t);
+    }
+
+    if trimmed.is_empty() || !p.exists() || !p.is_dir() {
+        return RepoInspectResult {
+            ok: false,
+            is_dir: false,
+            has_git: false,
+            has_commits: false,
+            branch: String::new(),
+            dirty_count: 0,
+            git_user_name: String::new(),
+            git_user_email: String::new(),
+            remote_url: String::new(),
+            tools,
+            message: if trimmed.is_empty() {
+                "请选择或输入本地项目目录".to_string()
+            } else {
+                format!("目录不存在: {trimmed}")
+            },
+        };
+    }
+
+    let has_git = p.join(".git").exists()
+        || git_str(trimmed, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true");
+
+    if !has_git {
+        return RepoInspectResult {
+            ok: true,
+            is_dir: true,
+            has_git: false,
+            has_commits: false,
+            branch: String::new(),
+            dirty_count: 0,
+            git_user_name: git_str(trimmed, &["config", "user.name"]).unwrap_or_default(),
+            git_user_email: git_str(trimmed, &["config", "user.email"]).unwrap_or_default(),
+            remote_url: String::new(),
+            tools,
+            message: "目录有效，但尚未初始化 Git（可直接接入或一键 git init）".to_string(),
+        };
+    }
+
+    let branch = git_str(trimmed, &["symbolic-ref", "--short", "HEAD"])
+        .or_else(|| git_str(trimmed, &["rev-parse", "--abbrev-ref", "HEAD"]))
+        .unwrap_or_else(|| "main".to_string());
+    let has_commits = git_str(trimmed, &["rev-parse", "--verify", "HEAD"]).is_some();
+    let dirty_count = Command::new("git")
+        .args(["-C", trimmed, "status", "--porcelain"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().count())
+        .unwrap_or(0);
+    let git_user_name = git_str(trimmed, &["config", "user.name"]).unwrap_or_default();
+    let git_user_email = git_str(trimmed, &["config", "user.email"]).unwrap_or_default();
+    let remote_url = git_str(trimmed, &["remote", "get-url", "origin"]).unwrap_or_default();
+
+    RepoInspectResult {
+        ok: true,
+        is_dir: true,
+        has_git: true,
+        has_commits,
+        branch,
+        dirty_count,
+        git_user_name,
+        git_user_email,
+        remote_url,
+        tools,
+        message: if has_commits {
+            "Git 仓库校验通过".to_string()
+        } else {
+            "已初始化 Git，但尚无提交记录（建议创建空初始提交以启用 worktree 隔离）".to_string()
+        },
+    }
+}
+
+#[tauri::command]
+fn setup_local_git(
+    path: String,
+    branch: String,
+    user_name: String,
+    user_email: String,
+    create_initial_commit: bool,
+) -> GitActionResult {
+    let dir = path.trim();
+    if dir.is_empty() || !Path::new(dir).is_dir() {
+        return GitActionResult {
+            ok: false,
+            message: "目录不存在".to_string(),
+        };
+    }
+    let has_git = Path::new(dir).join(".git").exists()
+        || git_str(dir, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true");
+
+    if !has_git {
+        let br = if branch.trim().is_empty() { "main" } else { branch.trim() };
+        let res = Command::new("git").args(["-C", dir, "init", "-b", br]).output();
+        match res {
+            Ok(o) if o.status.success() => {}
+            Ok(o) => {
+                // 兼容老版本 git 无 -b 参数
+                let fallback = Command::new("git").args(["-C", dir, "init"]).output();
+                if !matches!(fallback, Ok(f) if f.status.success()) {
+                    return GitActionResult {
+                        ok: false,
+                        message: String::from_utf8_lossy(&o.stderr).trim().to_string(),
+                    };
+                }
+            }
+            Err(e) => {
+                return GitActionResult {
+                    ok: false,
+                    message: format!("执行 git init 失败: {e}"),
+                }
+            }
+        }
+    }
+
+    if !user_name.trim().is_empty() {
+        let _ = Command::new("git")
+            .args(["-C", dir, "config", "--local", "user.name", user_name.trim()])
+            .output();
+    }
+    if !user_email.trim().is_empty() {
+        let _ = Command::new("git")
+            .args(["-C", dir, "config", "--local", "user.email", user_email.trim()])
+            .output();
+    }
+
+    if create_initial_commit && git_str(dir, &["rev-parse", "--verify", "HEAD"]).is_none() {
+        let c = Command::new("git")
+            .args(["-C", dir, "commit", "--allow-empty", "-m", "chore: initialize repository"])
+            .output();
+        if let Ok(o) = c {
+            if !o.status.success() {
+                let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                return GitActionResult {
+                    ok: false,
+                    message: if err.is_empty() { "创建初始提交失败，请先配置 user.name 和 user.email".to_string() } else { err },
+                };
+            }
+        }
+    }
+
+    GitActionResult {
+        ok: true,
+        message: "Git 配置已完成".to_string(),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectFilesResult {
+    pub ok: bool,
+    pub files: Vec<String>,
+    pub git_diff: String,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileContentItem {
+    pub file: String,
+    pub content: String,
+    pub truncated: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadFilesResult {
+    pub ok: bool,
+    pub items: Vec<FileContentItem>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandRunResult {
+    pub ok: bool,
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub duration_ms: u128,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatResult {
+    pub ok: bool,
+    pub status: u16,
+    pub latency_ms: u128,
+    pub content: String,
+    pub message: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilePatchInput {
+    pub file: String,
+    pub content: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupEntry {
+    file: String,
+    existed: bool,
+    content: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupManifest {
+    repo_path: String,
+    files: Vec<BackupEntry>,
+}
+
+fn walk_project(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    if out.len() >= 160 {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for ent in rd.flatten() {
+        if out.len() >= 160 {
+            break;
+        }
+        let name = ent.file_name().to_string_lossy().to_string();
+        if matches!(name.as_str(), "node_modules" | ".git" | "dist" | "build" | "target" | ".next" | ".vite" | "coverage") {
+            continue;
+        }
+        let p = ent.path();
+        if p.is_dir() {
+            walk_project(root, &p, out);
+        } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+            let ext_l = ext.to_lowercase();
+            if matches!(ext_l.as_str(), "ts" | "tsx" | "js" | "jsx" | "rs" | "py" | "go" | "json" | "toml" | "css" | "html" | "md") {
+                if let Ok(rel) = p.strip_prefix(root) {
+                    out.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn scan_project_files(path: String) -> ProjectFilesResult {
+    let root = Path::new(path.trim());
+    if path.trim().is_empty() || !root.is_dir() {
+        return ProjectFilesResult { ok: false, files: vec![], git_diff: String::new(), message: "项目目录不存在".into() };
+    }
+    let mut files = Vec::new();
+    walk_project(root, root, &mut files);
+    let git_diff = git_str(path.trim(), &["diff"]).unwrap_or_default().chars().take(12000).collect();
+    ProjectFilesResult { ok: true, files, git_diff, message: String::new() }
+}
+
+fn safe_join(root: &Path, rel: &str) -> Option<PathBuf> {
+    let rel_p = Path::new(rel);
+    if rel_p.is_absolute() || rel.contains("..") {
+        return None;
+    }
+    Some(root.join(rel_p))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub file: String,
+    pub line: usize,
+    pub text: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchProjectResult {
+    pub ok: bool,
+    pub hits: Vec<SearchHit>,
+}
+
+fn walk_search(root: &Path, dir: &Path, terms: &[String], hits: &mut Vec<SearchHit>) {
+    if hits.len() >= 30 || terms.is_empty() {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for ent in rd.flatten() {
+        if hits.len() >= 30 {
+            break;
+        }
+        let name = ent.file_name().to_string_lossy().to_string();
+        if matches!(name.as_str(), "node_modules" | ".git" | "dist" | "build" | "target" | ".next" | ".vite" | "coverage") {
+            continue;
+        }
+        let p = ent.path();
+        if p.is_dir() {
+            walk_search(root, &p, terms, hits);
+        } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+            let ext_l = ext.to_lowercase();
+            if matches!(ext_l.as_str(), "ts" | "tsx" | "js" | "jsx" | "rs" | "py" | "go" | "json" | "css" | "html") {
+                if let Ok(raw) = fs::read_to_string(&p) {
+                    if raw.len() > 160_000 {
+                        continue;
+                    }
+                    let rel = p.strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+                    for (idx, line) in raw.lines().enumerate() {
+                        let lower = line.to_lowercase();
+                        if terms.iter().any(|t| lower.contains(t)) {
+                            hits.push(SearchHit { file: rel.clone(), line: idx + 1, text: line.trim().chars().take(120).collect() });
+                            if hits.len() >= 30 {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn search_project_text(path: String, terms: Vec<String>) -> SearchProjectResult {
+    let root = Path::new(path.trim());
+    if !root.is_dir() {
+        return SearchProjectResult { ok: false, hits: vec![] };
+    }
+    let clean: Vec<String> = terms.into_iter().map(|t| t.trim().to_lowercase()).filter(|t| t.chars().count() >= 2).take(10).collect();
+    let mut hits = Vec::new();
+    walk_search(root, root, &clean, &mut hits);
+    SearchProjectResult { ok: true, hits }
+}
+
+#[tauri::command]
+fn read_repo_files(path: String, files: Vec<String>) -> ReadFilesResult {
+    let root = Path::new(path.trim());
+    let mut items = Vec::new();
+    let max_chars = 160_000usize;
+    for f in files.into_iter().take(8) {
+        if let Some(abs) = safe_join(root, &f) {
+            if abs.is_file() {
+                if let Ok(txt) = fs::read_to_string(&abs) {
+                    let count = txt.chars().count();
+                    let truncated = count > max_chars;
+                    let content = if truncated { txt.chars().take(max_chars).collect() } else { txt };
+                    items.push(FileContentItem { file: f.replace('\\', "/"), content, truncated });
+                }
+            }
+        }
+    }
+    ReadFilesResult { ok: true, items }
+}
+
+#[tauri::command]
+fn run_repo_command(path: String, command: String) -> CommandRunResult {
+    let root = Path::new(path.trim());
+    if !root.is_dir() {
+        return CommandRunResult { ok: false, exit_code: 1, stdout: String::new(), stderr: "目录不存在".into(), duration_ms: 0 };
+    }
+    let t0 = Instant::now();
+    #[cfg(windows)]
+    let out = {
+        use std::os::windows::process::CommandExt;
+        Command::new("cmd")
+            .raw_arg(format!("/S /C \"{command}\""))
+            .current_dir(root)
+            .output()
+    };
+    #[cfg(not(windows))]
+    let out = Command::new("sh").args(["-c", &command]).current_dir(root).output();
+    match out {
+        Ok(o) => CommandRunResult {
+            ok: o.status.success(),
+            exit_code: o.status.code().unwrap_or(1),
+            stdout: String::from_utf8_lossy(&o.stdout).chars().take(8000).collect(),
+            stderr: String::from_utf8_lossy(&o.stderr).chars().take(8000).collect(),
+            duration_ms: t0.elapsed().as_millis(),
+        },
+        Err(e) => CommandRunResult {
+            ok: false,
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: e.to_string(),
+            duration_ms: t0.elapsed().as_millis(),
+        },
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ProviderChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[tauri::command]
+async fn call_provider_chat(
+    kind: String,
+    base_url: String,
+    api_key: String,
+    model: String,
+    strength: String,
+    system_prompt: String,
+    user_prompt: String,
+    messages: Option<Vec<ProviderChatMessage>>,
+) -> ChatResult {
+    let client = match reqwest::Client::builder().timeout(Duration::from_secs(90)).build() {
+        Ok(c) => c,
+        Err(e) => return ChatResult { ok: false, status: 0, latency_ms: 0, content: String::new(), message: e.to_string() },
+    };
+    let base = base_url.trim().trim_end_matches('/');
+    let effort = if strength == "max" { "high" } else { strength.as_str() };
+    let t0 = Instant::now();
+
+    let conv_msgs: Vec<serde_json::Value> = match messages {
+        Some(list) if !list.is_empty() => list
+            .into_iter()
+            .map(|m| serde_json::json!({ "role": if m.role == "assistant" { "assistant" } else { "user" }, "content": m.content }))
+            .collect(),
+        _ => vec![serde_json::json!({ "role": "user", "content": user_prompt })],
+    };
+
+    if kind == "anthropic" {
+        let body = serde_json::json!({
+            "model": model, "max_tokens": 4096, "system": system_prompt,
+            "messages": conv_msgs
+        });
+        let resp = client.post(format!("{base}/messages"))
+            .header("x-api-key", api_key.trim())
+            .header("anthropic-version", "2023-06-01")
+            .json(&body).send().await;
+        return match resp {
+            Ok(r) => {
+                let st = r.status().as_u16();
+                let txt = r.text().await.unwrap_or_default();
+                let ms = t0.elapsed().as_millis();
+                if !(200..300).contains(&st) {
+                    return ChatResult { ok: false, status: st, latency_ms: ms, content: String::new(), message: format!("HTTP {st}: {}", txt.chars().take(300).collect::<String>()) };
+                }
+                let j: serde_json::Value = serde_json::from_str(&txt).unwrap_or_default();
+                let c = j.get("content").and_then(|a| a.as_array()).map(|arr| {
+                    arr.iter().filter_map(|x| x.get("text").and_then(|s| s.as_str())).collect::<Vec<_>>().join("")
+                }).unwrap_or_default();
+                ChatResult { ok: true, status: st, latency_ms: ms, content: c, message: format!("HTTP {st} ({ms}ms)") }
+            }
+            Err(e) => ChatResult { ok: false, status: 0, latency_ms: t0.elapsed().as_millis(), content: String::new(), message: e.to_string() },
+        };
+    }
+
+    if kind == "gemini" {
+        let url = format!("{base}/models/{model}:generateContent?key={}", api_key.trim());
+        let contents: Vec<serde_json::Value> = conv_msgs
+            .iter()
+            .map(|m| {
+                let r = if m.get("role").and_then(|x| x.as_str()) == Some("assistant") { "model" } else { "user" };
+                let t = m.get("content").and_then(|x| x.as_str()).unwrap_or_default();
+                serde_json::json!({ "role": r, "parts": [{ "text": t }] })
+            })
+            .collect();
+        let body = serde_json::json!({
+            "systemInstruction": { "parts": [{ "text": system_prompt }] },
+            "contents": contents
+        });
+        let resp = client.post(url).json(&body).send().await;
+        return match resp {
+            Ok(r) => {
+                let st = r.status().as_u16();
+                let txt = r.text().await.unwrap_or_default();
+                let ms = t0.elapsed().as_millis();
+                if !(200..300).contains(&st) {
+                    return ChatResult { ok: false, status: st, latency_ms: ms, content: String::new(), message: format!("HTTP {st}: {}", txt.chars().take(300).collect::<String>()) };
+                }
+                let j: serde_json::Value = serde_json::from_str(&txt).unwrap_or_default();
+                let c = j.pointer("/candidates/0/content/parts").and_then(|a| a.as_array()).map(|arr| {
+                    arr.iter().filter_map(|x| x.get("text").and_then(|s| s.as_str())).collect::<Vec<_>>().join("")
+                }).unwrap_or_default();
+                ChatResult { ok: true, status: st, latency_ms: ms, content: c, message: format!("HTTP {st} ({ms}ms)") }
+            }
+            Err(e) => ChatResult { ok: false, status: 0, latency_ms: t0.elapsed().as_millis(), content: String::new(), message: e.to_string() },
+        };
+    }
+
+    let mut full_msgs = Vec::with_capacity(conv_msgs.len() + 1);
+    full_msgs.push(serde_json::json!({"role": "system", "content": system_prompt}));
+    full_msgs.extend(conv_msgs);
+
+    if kind == "ollama" {
+        let body = serde_json::json!({
+            "model": model, "stream": false,
+            "messages": full_msgs
+        });
+        let resp = client.post(format!("{base}/api/chat")).json(&body).send().await;
+        return match resp {
+            Ok(r) => {
+                let st = r.status().as_u16();
+                let txt = r.text().await.unwrap_or_default();
+                let ms = t0.elapsed().as_millis();
+                if !(200..300).contains(&st) {
+                    return ChatResult { ok: false, status: st, latency_ms: ms, content: String::new(), message: format!("HTTP {st}: {}", txt.chars().take(300).collect::<String>()) };
+                }
+                let j: serde_json::Value = serde_json::from_str(&txt).unwrap_or_default();
+                let c = j.pointer("/message/content").and_then(|s| s.as_str()).unwrap_or_default().to_string();
+                ChatResult { ok: true, status: st, latency_ms: ms, content: c, message: format!("HTTP {st} ({ms}ms)") }
+            }
+            Err(e) => ChatResult { ok: false, status: 0, latency_ms: t0.elapsed().as_millis(), content: String::new(), message: e.to_string() },
+        };
+    }
+
+    let send_oai = |target: &str, with_effort: bool| {
+        let body = if with_effort {
+            serde_json::json!({
+                "model": model, "reasoning_effort": effort,
+                "messages": full_msgs
+            })
+        } else {
+            serde_json::json!({
+                "model": model,
+                "messages": full_msgs
+            })
+        };
+        let mut req = client.post(target).json(&body);
+        if !api_key.trim().is_empty() {
+            req = req.bearer_auth(api_key.trim());
+        }
+        req.send()
+    };
+
+    let mut target = format!("{base}/chat/completions");
+    let mut res = match send_oai(&target, true).await {
+        Ok(r) => (r.status().as_u16(), r.text().await.unwrap_or_default()),
+        Err(e) => return ChatResult { ok: false, status: 0, latency_ms: t0.elapsed().as_millis(), content: String::new(), message: e.to_string() },
+    };
+    if res.0 == 404 || (!((200..300).contains(&res.0)) && !res.1.trim_start().starts_with('{')) {
+        if let Ok(u) = reqwest::Url::parse(base) {
+            if u.path() == "/" || u.path().is_empty() {
+                target = format!("{base}/v1/chat/completions");
+                if let Ok(r2) = send_oai(&target, true).await {
+                    res = (r2.status().as_u16(), r2.text().await.unwrap_or_default());
+                }
+            }
+        }
+    }
+    if res.0 == 400 && res.1.to_lowercase().contains("reasoning_effort") {
+        if let Ok(r3) = send_oai(&target, false).await {
+            res = (r3.status().as_u16(), r3.text().await.unwrap_or_default());
+        }
+    }
+    let ms = t0.elapsed().as_millis();
+    if !(200..300).contains(&res.0) {
+        return ChatResult { ok: false, status: res.0, latency_ms: ms, content: String::new(), message: format!("HTTP {}: {}", res.0, res.1.chars().take(300).collect::<String>()) };
+    }
+    let j: serde_json::Value = serde_json::from_str(&res.1).unwrap_or_default();
+    let content = j.pointer("/choices/0/message/content").and_then(|s| s.as_str()).unwrap_or_default().to_string();
+    ChatResult { ok: true, status: res.0, latency_ms: ms, content, message: format!("HTTP {} ({ms}ms)", res.0) }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebFetchResult {
+    pub ok: bool,
+    pub status: u16,
+    pub title: String,
+    pub content: String,
+    pub message: String,
+}
+
+fn strip_html_text(raw: &str) -> (String, String) {
+    let lower = raw.to_lowercase();
+    let title = if let (Some(s), Some(e)) = (lower.find("<title>"), lower.find("</title>")) {
+        if e > s + 7 {
+            raw[s + 7..e].split_whitespace().collect::<Vec<_>>().join(" ")
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    };
+    let mut out = String::with_capacity(raw.len().min(16384));
+    let mut in_tag = false;
+    let mut tag_buf = String::new();
+    let mut skip_depth = false;
+    for ch in raw.chars() {
+        if ch == '<' {
+            in_tag = true;
+            tag_buf.clear();
+            continue;
+        }
+        if ch == '>' && in_tag {
+            in_tag = false;
+            let t = tag_buf.trim().to_lowercase();
+            if t.starts_with("script") || t.starts_with("style") {
+                skip_depth = true;
+            } else if t.starts_with("/script") || t.starts_with("/style") {
+                skip_depth = false;
+            } else if t.starts_with("/p") || t.starts_with("/div") || t.starts_with("/li") || t.starts_with("br") || t.starts_with("/h") {
+                out.push('\n');
+            }
+            continue;
+        }
+        if in_tag {
+            if tag_buf.len() < 32 {
+                tag_buf.push(ch);
+            }
+        } else if !skip_depth {
+            out.push(ch);
+        }
+    }
+    let clean: String = out
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let capped: String = clean.chars().take(12000).collect();
+    (title, capped)
+}
+
+#[tauri::command]
+async fn fetch_url_content(url: String) -> WebFetchResult {
+    let trimmed = url.trim().to_string();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return WebFetchResult { ok: false, status: 0, title: String::new(), content: String::new(), message: "仅支持 http:// 或 https:// 链接".into() };
+    }
+    let client = match reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("StarArk-Workbench/1.0").build() {
+        Ok(c) => c,
+        Err(e) => return WebFetchResult { ok: false, status: 0, title: String::new(), content: String::new(), message: e.to_string() },
+    };
+    match client.get(&trimmed).send().await {
+        Ok(r) => {
+            let st = r.status().as_u16();
+            let raw = r.text().await.unwrap_or_default();
+            if !(200..300).contains(&st) {
+                return WebFetchResult { ok: false, status: st, title: String::new(), content: String::new(), message: format!("HTTP {st}") };
+            }
+            let (title, content) = strip_html_text(&raw);
+            let len = content.chars().count();
+            WebFetchResult { ok: true, status: st, title, content, message: format!("HTTP {st} ({len} 字符)") }
+        }
+        Err(e) => WebFetchResult { ok: false, status: 0, title: String::new(), content: String::new(), message: e.to_string() },
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeVerifyResult {
+    pub ok: bool,
+    pub isolated: bool,
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub duration_ms: u128,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitResult {
+    pub ok: bool,
+    pub hash: String,
+    pub message: String,
+}
+
+#[tauri::command]
+fn sandbox_worktree_verify(path: String, command: String, patches: Vec<FilePatchInput>) -> WorktreeVerifyResult {
+    let root = Path::new(path.trim());
+    if !root.is_dir() {
+        return WorktreeVerifyResult { ok: false, isolated: false, exit_code: 1, stdout: String::new(), stderr: "目录不存在".into(), duration_ms: 0, message: "目录不存在".into() };
+    }
+    let t0 = Instant::now();
+    let has_commits = git_str(path.trim(), &["rev-parse", "--verify", "HEAD"]).is_some();
+    if !has_commits {
+        let r = run_repo_command(path, command);
+        return WorktreeVerifyResult {
+            ok: r.ok,
+            isolated: false,
+            exit_code: r.exit_code,
+            stdout: r.stdout,
+            stderr: r.stderr,
+            duration_ms: r.duration_ms,
+            message: if r.ok { "非 Git/无提交仓库：已执行当前目录校验".into() } else { "校验命令未通过".into() },
+        };
+    }
+    let wt_dir = std::env::temp_dir().join(format!("starark-wt-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)));
+    let add = Command::new("git").args(["-C", path.trim(), "worktree", "add", "--detach"]).arg(&wt_dir).arg("HEAD").output();
+    if !matches!(add, Ok(ref o) if o.status.success()) {
+        return WorktreeVerifyResult { ok: false, isolated: true, exit_code: 1, stdout: String::new(), stderr: "创建 worktree 失败".into(), duration_ms: t0.elapsed().as_millis(), message: "创建影子 worktree 失败".into() };
+    }
+    if let Some(st) = git_str(path.trim(), &["status", "--porcelain"]) {
+        for line in st.lines() {
+            if line.len() < 4 { continue; }
+            let rel = line[3..].trim().trim_matches('"');
+            if rel.is_empty() || rel.contains("node_modules") || rel.contains(".git") || rel.starts_with("dist") || rel.starts_with("target") {
+                continue;
+            }
+            if let (Some(src_abs), Some(dst_abs)) = (safe_join(root, rel), safe_join(&wt_dir, rel)) {
+                if src_abs.is_file() {
+                    if let Some(p) = dst_abs.parent() { let _ = fs::create_dir_all(p); }
+                    let _ = fs::copy(&src_abs, &dst_abs);
+                } else if src_abs.is_dir() {
+                    let mut files = Vec::new();
+                    walk_project(&src_abs, &src_abs, &mut files);
+                    for f in files {
+                        if let (Some(sa), Some(da)) = (safe_join(&src_abs, &f), safe_join(&dst_abs, &f)) {
+                            if let Some(p) = da.parent() { let _ = fs::create_dir_all(p); }
+                            let _ = fs::copy(sa, da);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for p in &patches {
+        if let Some(abs) = safe_join(&wt_dir, &p.file) {
+            if let Some(parent) = abs.parent() { let _ = fs::create_dir_all(parent); }
+            let _ = fs::write(abs, &p.content);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let nm_src = root.join("node_modules");
+        let nm_dst = wt_dir.join("node_modules");
+        if nm_src.is_dir() && !nm_dst.exists() {
+            let _ = Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&nm_dst).arg(&nm_src).output();
+        }
+    }
+    let r = run_repo_command(wt_dir.to_string_lossy().to_string(), command);
+    #[cfg(windows)]
+    {
+        let nm_dst = wt_dir.join("node_modules");
+        if nm_dst.exists() { let _ = fs::remove_dir(&nm_dst); }
+    }
+    let _ = Command::new("git").args(["-C", path.trim(), "worktree", "remove", "--force"]).arg(&wt_dir).output();
+    let _ = fs::remove_dir_all(&wt_dir);
+    let ms = t0.elapsed().as_millis();
+    WorktreeVerifyResult {
+        ok: r.ok,
+        isolated: true,
+        exit_code: r.exit_code,
+        stdout: r.stdout,
+        stderr: r.stderr,
+        duration_ms: ms,
+        message: if r.ok { format!("Worktree 影子沙箱校验通过 ({ms}ms)") } else { "Worktree 影子沙箱校验失败".into() },
+    }
+}
+
+#[tauri::command]
+fn open_in_ide(path: String, file: String, line: u32, ide: String) -> GitActionResult {
+    let root = Path::new(path.trim());
+    let target = if file.trim().is_empty() { root.to_path_buf() } else { safe_join(root, &file).unwrap_or_else(|| root.to_path_buf()) };
+    let cmd = match ide.as_str() {
+        "VS Code" => "code",
+        "Zed" => "zed",
+        _ => "cursor",
+    };
+    let loc = format!("{}:{line}", target.to_string_lossy());
+    #[cfg(windows)]
+    let has_cli = Command::new("where.exe").arg(cmd).output().map(|o| o.status.success()).unwrap_or(false);
+    #[cfg(not(windows))]
+    let has_cli = Command::new("which").arg(cmd).output().map(|o| o.status.success()).unwrap_or(false);
+
+    if !has_cli {
+        return GitActionResult {
+            ok: false,
+            message: format!("未检测到 {ide} 命令行（可在设置中切换编辑器或安装 {cmd} CLI）"),
+        };
+    }
+
+    #[cfg(windows)]
+    let res = if ide == "Zed" {
+        Command::new("cmd").args(["/C", cmd, &loc]).spawn()
+    } else {
+        Command::new("cmd").args(["/C", cmd, "-g", &loc]).spawn()
+    };
+    #[cfg(not(windows))]
+    let res = if ide == "Zed" {
+        Command::new(cmd).arg(&loc).spawn()
+    } else {
+        Command::new(cmd).args(["-g", &loc]).spawn()
+    };
+
+    match res {
+        Ok(_) => GitActionResult { ok: true, message: format!("已调用 {ide} 打开 {loc}") },
+        Err(e) => GitActionResult { ok: false, message: format!("启动 {ide} 失败: {e}") },
+    }
+}
+
+#[tauri::command]
+fn git_commit_files(path: String, files: Vec<String>, message: String) -> CommitResult {
+    let dir = path.trim();
+    if dir.is_empty() || message.trim().is_empty() {
+        return CommitResult { ok: false, hash: String::new(), message: "缺少路径或 Commit 说明".into() };
+    }
+    if !files.is_empty() {
+        let mut add = Command::new("git");
+        add.args(["-C", dir, "add", "--"]);
+        for f in &files { add.arg(f); }
+        let _ = add.output();
+    }
+    let out = Command::new("git").args(["-C", dir, "commit", "-m", message.trim()]).output();
+    match out {
+        Ok(o) if o.status.success() => {
+            let hash = git_str(dir, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+            CommitResult { ok: true, hash: hash.clone(), message: format!("已提交至 Git ({hash})") }
+        }
+        Ok(o) => CommitResult { ok: false, hash: String::new(), message: String::from_utf8_lossy(&o.stderr).trim().to_string() },
+        Err(e) => CommitResult { ok: false, hash: String::new(), message: e.to_string() },
+    }
+}
+
+#[tauri::command]
+fn apply_file_patches(path: String, task_id: String, patches: Vec<FilePatchInput>) -> GitActionResult {
+    let root = Path::new(path.trim());
+    if !root.is_dir() {
+        return GitActionResult { ok: false, message: "项目目录不存在".into() };
+    }
+    let Ok(state_p) = shared_state_path() else {
+        return GitActionResult { ok: false, message: "无法创建备份目录".into() };
+    };
+    let clean_id: String = task_id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    let backup_dir = state_p.parent().unwrap().join("backups").join(clean_id);
+    if fs::create_dir_all(&backup_dir).is_err() {
+        return GitActionResult { ok: false, message: "创建备份目录失败".into() };
+    }
+    let mut entries = Vec::new();
+    for p in &patches {
+        let Some(abs) = safe_join(root, &p.file) else {
+            return GitActionResult { ok: false, message: format!("非法路径: {}", p.file) };
+        };
+        let existed = abs.is_file();
+        let prev = if existed { fs::read_to_string(&abs).unwrap_or_default() } else { String::new() };
+        entries.push(BackupEntry { file: p.file.clone(), existed, content: prev });
+    }
+    let manifest = BackupManifest { repo_path: path.trim().to_string(), files: entries };
+    if fs::write(backup_dir.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap_or_default()).is_err() {
+        return GitActionResult { ok: false, message: "写入备份清单失败".into() };
+    }
+    for p in &patches {
+        if let Some(abs) = safe_join(root, &p.file) {
+            if let Some(parent) = abs.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Err(e) = fs::write(&abs, &p.content) {
+                return GitActionResult { ok: false, message: format!("写入 {} 失败: {e}", p.file) };
+            }
+        }
+    }
+    GitActionResult { ok: true, message: format!("已写入 {} 个文件并保存原文件备份", patches.len()) }
+}
+
+#[tauri::command]
+fn rollback_file_patches(task_id: String) -> GitActionResult {
+    let Ok(state_p) = shared_state_path() else {
+        return GitActionResult { ok: false, message: "无法定位备份目录".into() };
+    };
+    let clean_id: String = task_id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    let manifest_p = state_p.parent().unwrap().join("backups").join(clean_id).join("manifest.json");
+    let Ok(raw) = fs::read_to_string(&manifest_p) else {
+        return GitActionResult { ok: false, message: "未找到备份快照".into() };
+    };
+    let Ok(manifest) = serde_json::from_str::<BackupManifest>(&raw) else {
+        return GitActionResult { ok: false, message: "备份清单损坏".into() };
+    };
+    let root = Path::new(&manifest.repo_path);
+    let count = manifest.files.len();
+    for f in manifest.files {
+        if let Some(abs) = safe_join(root, &f.file) {
+            if f.existed {
+                let _ = fs::write(&abs, &f.content);
+            } else if abs.is_file() {
+                let _ = fs::remove_file(&abs);
+            }
+        }
+    }
+    GitActionResult { ok: true, message: format!("已从备份还原 {count} 个文件") }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            load_workbench_state,
+            save_workbench_state,
+            pick_local_folder,
+            fetch_provider_models,
+            inspect_local_repo,
+            setup_local_git,
+            scan_project_files,
+            search_project_text,
+            read_repo_files,
+            run_repo_command,
+            call_provider_chat,
+            fetch_url_content,
+            apply_file_patches,
+            rollback_file_patches,
+            sandbox_worktree_verify,
+            open_in_ide,
+            git_commit_files
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Agent Workbench");
+}

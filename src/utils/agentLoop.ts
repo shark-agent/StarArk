@@ -17,16 +17,24 @@ import type {
 } from '../types/agent'
 import {
   applyFilePatches,
+  createOrBindRemoteRepo,
   fetchUrlContent,
+  generateSshKey,
+  inspectBrowserPage,
+  inspectGitSshAndGh,
+  inspectRepoGit,
   prepareTaskWorktree,
   providerKind,
   readRepoFiles,
+  runControlledBrowserSession,
   runRepoCommand,
+  runRepoCommandStream,
   sandboxWorktreeVerify,
   scanProjectFiles,
   searchProjectText,
 } from './desktopApi'
 import { computeLineDiff } from './diff'
+import { classifyUserIntent, type IntentMode } from './intentClassifier'
 import {
   autoCompactLoopMessages,
   estimatePromptTokens,
@@ -174,6 +182,8 @@ export interface AgentLoopParams {
   existingWorktreePath?: string
   multiAgent?: boolean
   skill?: Skill
+  skills?: Skill[]
+  forceIntentMode?: IntentMode
   signal?: AbortSignal
   resumeState?: {
     convMessages: { role: 'user' | 'assistant'; content: string }[]
@@ -192,6 +202,7 @@ export interface AgentLoopParams {
   onWorktreeReady?: (wtPath: string) => void
   onTraceUpdate: (traces: ToolTraceItem[]) => void
   onWorkspaceUpdate: (files: DiffFile[], fileEdits: FileEditPayload[], autoApplied: boolean) => void
+  onCommandStream?: (info: { runId?: string; command: string; output: string; running: boolean } | null) => void
 }
 
 export interface AgentLoopResult {
@@ -200,6 +211,7 @@ export interface AgentLoopResult {
   pendingCommand?: PendingCommandApproval
   pendingAlignment?: PendingAlignment
   summary: string
+  intentMode?: IntentMode
   traces: ToolTraceItem[]
   files: DiffFile[]
   fileEdits: FileEditPayload[]
@@ -362,18 +374,35 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
       ].filter(Boolean)
     : []
 
-  const alignLines = alignMode
+  const intentMode = classifyUserIntent(userInput, mentionedFiles, images, skill, params.forceIntentMode)
+  const effectiveAlignMode = intentMode === 'coding' && alignMode
+
+  const alignLines = effectiveAlignMode
     ? [
         '[当前处于：动手前先对齐模式]',
         '- 严格禁止调用 edit_file 或 create_file！',
-        '- 请先使用 list_files / search_text / read_files 快速了解相关源码（1~2 步即可），然后必须调用 ask_alignment 工具：',
-        '  {"action":"ask_alignment","restatedGoal":"用你的话复述：你认为用户的核心目标与在解决什么问题","question":"每次只问1个最关键的澄清问题（聚焦未明确的取舍或边界）","options":["推荐方案A（推荐）","备选方案B","备选方案C"]}',
+        '- 请先使用 list_files / search_text / read_files 快速了解相关源码（1~2 步即可），然后必须调用 ask_alignment 工具输出目标复述与可勾选 To-Do 执行计划：',
+        '  {"action":"ask_alignment","restatedGoal":"用你的话复述：你认为用户的核心目标与在解决什么问题","todos":["步骤1：具体排查/改动点","步骤2：核心修改","步骤3：运行测试验证"],"question":"每次只问1个最关键的澄清问题（聚焦未明确的取舍或边界）","options":["推荐方案A（推荐）","备选方案B","备选方案C"]}',
       ]
-    : []
+    : intentMode === 'qa'
+      ? [
+          '[当前处于：纯概念问答模式]',
+          '- 开发者提出的是通用技术/概念问题，无需扫描或修改本地仓库。',
+          '- 请直接用清晰、精准的中文（支持 Markdown）作答，直接输出 {"action":"final","summary":"..."} 或自然语言回复。',
+        ]
+      : intentMode === 'readonly'
+        ? [
+            '[当前处于：代码库只读分析模式]',
+            '- 允许使用 list_files / search_text / read_files / git_status / git_diff / list_skills 检索当前项目，但严格禁止调用 edit_file / create_file / ssh_keygen / remote_repo_create 修改文件。',
+          ]
+        : []
 
-  const evidenceRule = requireEvidence
-    ? '- 【只验收结果 · 讲实证】只要你调用了 edit_file 或 create_file 修改了代码，在 final 汇报前必须先在最终修改后调用 run_command 运行真实校验/测试（如 npx tsc --noEmit 或复现脚本），严禁口头宣称“已修好”。'
-    : '- 如非纯问答，完成代码修改后尽量调用 run_command 执行校验命令确认无报错后再 final。'
+  const evidenceRule =
+    intentMode !== 'coding'
+      ? '- 如为问答/只读分析，给出准确结论后即可调用 final 汇报。'
+      : requireEvidence
+        ? '- 【只验收结果 · 讲实证】只要你调用了 edit_file 或 create_file 修改了代码，在 final 汇报前必须先在最终修改后调用 run_command 运行真实校验/测试（如 npx tsc --noEmit 或复现脚本），严禁口头宣称“已修好”。'
+        : '- 如非纯问答，完成代码修改后尽量调用 run_command 执行校验命令确认无报错后再 final。'
 
   const systemPrompt = [
     `你是 StarArk 本地编码 Agent，当前工作项目为「${repo.name}」(分支: ${repo.branch}, 模式: ${repo.hasGit ? 'Git 仓库' : '普通目录'})。`,
@@ -390,7 +419,15 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     '6. {"action":"edit_file","file":"相对路径","search":"精确连续原文片段","replace":"修改后代码片段","reason":"修改已有文件"}',
     '7. {"action":"create_file","file":"相对路径","content":"完整新文件内容","reason":"新建文件"}',
     '8. {"action":"run_command","command":"npx tsc --noEmit","reason":"运行检查、测试或工程命令（高风险命令将请用户确认）"}',
-    '9. {"action":"final","summary":"用清晰自然的中文（支持简洁 Markdown）向开发者汇报你的分析结论、修改内容与实证数据"}',
+    '9. {"action":"git_status","reason":"查看当前仓库分支与工作区变更文件状态"}',
+    '10. {"action":"git_diff","reason":"查看当前工作区未提交的代码 Diff"}',
+    '11. {"action":"list_skills","reason":"查看工作区已沉淀的自动化技能与规则"}',
+    '12. {"action":"browser_inspect","url":"http://localhost:3000/","reason":"打开受控无头浏览器检查页面渲染DOM、Console报错、网络失败与截图"}',
+    '13. {"action":"browser_interact","url":"http://localhost:3000/","steps":[{"type":"click","selector":"button"},{"type":"type","selector":"input","text":"test"}],"reason":"在受控无头浏览器中执行点击/输入交互并验证结果（外网域需用户确认）"}',
+    '14. {"action":"ssh_inspect","reason":"检测本机 ~/.ssh 公钥与 gh CLI 登录状态"}',
+    '14. {"action":"ssh_keygen","email":"your@email.com","reason":"为用户生成 ed25519 SSH 密钥对（不覆盖已有密钥）"}',
+    '15. {"action":"remote_repo_create","repoName":"my-repo","visibility":"private","remoteUrl":"可选，留空则用 gh 创建","reason":"创建远端仓库、绑定 origin 并推送"}',
+    '16. {"action":"final","summary":"用清晰自然的中文（支持简洁 Markdown）向开发者汇报你的分析结论、修改内容与实证数据"}',
     '',
     '工作准则：',
     '- 每次回复只输出一个 JSON 对象；如果你已经完成所有操作并准备回复用户，请使用 action="final"（或直接用纯自然语言回答问答类问题）。',
@@ -513,7 +550,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     }
 
     let retryNoticeTraceId: string | null = null
-    const res = await callProviderChatWithRetry({
+    let res = await callProviderChatWithRetry({
       kind,
       baseUrl: prov.baseUrl,
       apiKey: prov.apiKey,
@@ -543,6 +580,36 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         }
       }
       onTraceUpdate([...traces])
+    }
+
+    if (!res.ok && !signal?.aborted && settings.fallbackRoute?.providerId && settings.fallbackRoute?.model) {
+      const fbProv = settings.providers.find((p) => p.id === settings.fallbackRoute?.providerId && p.enabled)
+      const fbModel = settings.fallbackRoute.model
+      if (fbProv && (fbProv.id !== prov.id || fbModel !== route.model)) {
+        pushTrace({
+          id: tid(),
+          tool: 'list_files',
+          label: '自动切换备用模型',
+          detail: `主力模型异常 (${res.errorCode ?? 'error'})，已自动降级至 ${fbProv.name} · ${fbModel}`,
+          status: 'running',
+        })
+        const fbKind = providerKind(fbProv.id, fbProv.baseUrl, fbProv.kind)
+        res = await callProviderChatWithRetry({
+          kind: fbKind,
+          baseUrl: fbProv.baseUrl,
+          apiKey: fbProv.apiKey,
+          model: fbModel,
+          strength: settings.fallbackRoute.strength ?? route.strength,
+          systemPrompt,
+          messages: conv,
+          signal,
+        })
+        updateLastTrace({
+          status: res.ok ? 'ok' : 'error',
+          detail: res.ok ? `已由备用模型 ${fbModel} 接管完成` : `备用模型仍失败: ${res.message}`,
+          durationMs: 0,
+        })
+      }
     }
 
     if (signal?.aborted || res.message === '请求已取消') {
@@ -590,18 +657,30 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
 
     if (actionName === 'ask_alignment') {
       const restatedGoal = String(act.restatedGoal ?? '正在对齐本次开发目标与问题边界').trim()
-      const question = String(act.question ?? '请确认是否按上述目标开始实施？').trim()
+      const question = String(act.question ?? '请确认是否按上述目标与 To-Do 清单开始实施？').trim()
       const options = Array.isArray(act.options) && act.options.length > 0
         ? act.options.map((x) => String(x)).slice(0, 4)
-        : ['目标准确，按推荐方案实施', '先只看修改方案再确认']
+        : ['按此 To-Do 清单开始实施', '先调整方案再确认']
+      const todos = Array.isArray(act.todos)
+        ? act.todos
+            .map((t, idx) => ({
+              id: `todo-${idx}-${Date.now()}`,
+              text: String(t).trim(),
+              checked: true,
+            }))
+            .filter((t) => Boolean(t.text))
+            .slice(0, 8)
+        : []
       pushTrace({ id: tid(), tool: 'ask_alignment', label: '动手前目标对齐', detail: restatedGoal.slice(0, 60), status: 'ok' })
       const rebuilt = rebuildWorkspaceDiffs(editMap)
       return {
         ok: true,
+        intentMode,
         pendingAlignment: {
           restatedGoal,
           question,
           options,
+          todos,
           convMessages: conv,
           skillId: skill?.id,
           traces: [...traces],
@@ -670,8 +749,10 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         updateLastTrace({ status: blocks.length > 0 ? 'ok' : 'error', durationMs: Date.now() - tStart })
       }
     } else if (actionName === 'edit_file') {
-      if (alignMode) {
-        toolOutput = '[对齐模式限制] 当前处于动手前对齐阶段，禁止修改文件；请先调用 ask_alignment 向开发者复述目标并确认后再动手。'
+      if (intentMode === 'readonly' || alignMode) {
+        toolOutput = intentMode === 'readonly'
+          ? '[只读分析模式] 当前为只读咨询，禁止修改文件；如需修改请点击「按工程任务继续执行」。'
+          : '[对齐模式限制] 当前处于动手前对齐阶段，禁止修改文件；请先调用 ask_alignment 向开发者复述目标并确认后再动手。'
         pushTrace({ id: tid(), tool: 'edit_file', label: '对齐阶段已拦截写入', detail: String(act.file ?? ''), status: 'error' })
         conv.push({ role: 'user', content: `[工具返回 ${actionName}]\n${toolOutput}` })
         continue
@@ -742,8 +823,10 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         }
       }
     } else if (actionName === 'create_file') {
-      if (alignMode) {
-        toolOutput = '[对齐模式限制] 当前处于动手前对齐阶段，禁止新建文件；请先调用 ask_alignment 向开发者确认目标后再动手。'
+      if (intentMode === 'readonly' || alignMode) {
+        toolOutput = intentMode === 'readonly'
+          ? '[只读分析模式] 当前为只读咨询，禁止新建文件。'
+          : '[对齐模式限制] 当前处于动手前对齐阶段，禁止新建文件；请先调用 ask_alignment 向开发者确认目标后再动手。'
         pushTrace({ id: tid(), tool: 'create_file', label: '对齐阶段已拦截新建', detail: String(act.file ?? ''), status: 'error' })
         conv.push({ role: 'user', content: `[工具返回 ${actionName}]\n${toolOutput}` })
         continue
@@ -850,7 +933,20 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
           durationMs: Date.now() - tStart,
         })
       } else {
-        const cr = await runRepoCommand(execPath, cmd)
+        let streamBuf = ''
+        let activeRunId = ''
+        params.onCommandStream?.({ command: cmd, output: '', running: true })
+        const cr = await runRepoCommandStream(execPath, cmd, {
+          onStart: (runId) => {
+            activeRunId = runId
+            params.onCommandStream?.({ runId, command: cmd, output: streamBuf, running: true })
+          },
+          onChunk: (text) => {
+            streamBuf = (streamBuf + text).slice(-6000)
+            params.onCommandStream?.({ runId: activeRunId, command: cmd, output: streamBuf, running: true })
+          },
+        })
+        params.onCommandStream?.(null)
         const snippet = (cr.stderr || cr.stdout).trim().slice(0, 600)
         evidenceList.push({ command: isIsolatedWt ? `TaskWorktree: ${cmd}` : cmd, ok: cr.ok, exitCode: cr.exitCode, durationMs: cr.durationMs, snippet })
         if (editedThisTurn) verifiedAfterLastEdit = true
@@ -862,8 +958,137 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
           durationMs: Date.now() - tStart,
         })
       }
+    } else if (actionName === 'git_status' || actionName === 'git_diff') {
+      const mode = actionName === 'git_diff' ? 'diff' : 'status'
+      pushTrace({ id: tid(), tool: 'read_files', label: mode === 'diff' ? '读取 Git Diff' : '检查 Git 状态', detail: repo.name, status: 'running' })
+      const gr = await inspectRepoGit(execPath, mode)
+      toolOutput = gr.output
+      updateLastTrace({ status: gr.ok ? 'ok' : 'error', detail: gr.ok ? '已完成' : '检查失败', durationMs: Date.now() - tStart })
+    } else if (actionName === 'list_skills') {
+      pushTrace({ id: tid(), tool: 'list_files', label: '读取工作区技能库', detail: 'skills', status: 'running' })
+      const all = params.skills ?? (skill ? [skill] : [])
+      toolOutput = all.length > 0
+        ? all.map((s) => `- ${s.name} (${s.enabled ? '已启用' : '已停用'}): ${s.desc}`).join('\n')
+        : '当前工作区暂无已配置的技能模板'
+      updateLastTrace({ status: 'ok', detail: `共 ${all.length} 项技能`, durationMs: Date.now() - tStart })
+    } else if (actionName === 'browser_inspect' || actionName === 'browser_interact') {
+      const targetUrl = String(act.url ?? '').trim()
+      const isLocalDev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(targetUrl)
+      const steps = actionName === 'browser_interact' && Array.isArray(act.steps)
+        ? (act.steps as { type: 'click' | 'type' | 'wait'; selector?: string; text?: string; ms?: number }[])
+        : []
+      const descCmd = `browser_${actionName === 'browser_interact' ? 'interact' : 'inspect'} ${targetUrl}`
+      if (!isLocalDev && settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
+        const rebuilt = rebuildWorkspaceDiffs(editMap)
+        return {
+          ok: true,
+          pendingCommand: {
+            command: descCmd,
+            reason: String(act.reason ?? 'Agent 请求访问外部网页执行受控浏览器检查'),
+            convMessages: conv,
+            priorTurnsCount: priorTurns.length,
+            skillId: skill?.id,
+            traces: [...traces],
+          },
+          summary: '',
+          traces,
+          ...rebuilt,
+          autoApplied: autoAppliedThisTurn,
+        }
+      }
+      pushTrace({
+        id: tid(),
+        tool: 'fetch_url',
+        label: actionName === 'browser_interact' ? '受控浏览器交互验证' : '受控浏览器渲染检查',
+        detail: targetUrl || 'url',
+        status: 'running',
+      })
+      const cdpRes = await runControlledBrowserSession({ url: targetUrl, steps })
+      if (cdpRes.ok) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('starark:browser-verify', { detail: cdpRes }))
+        }
+        toolOutput = [
+          `Title: ${cdpRes.title || '(无)'}`,
+          `ConsoleErrors: ${cdpRes.consoleErrors.length}${cdpRes.consoleErrors.length ? ` (${cdpRes.consoleErrors.slice(0, 3).join(' | ')})` : ''}`,
+          `FailedRequests: ${cdpRes.failedRequests.length}`,
+          `渲染正文摘要:\n${cdpRes.textPreview}`,
+        ].join('\n')
+        updateLastTrace({
+          status: cdpRes.consoleErrors.length > 0 ? 'error' : 'ok',
+          detail: `ConsoleErrors=${cdpRes.consoleErrors.length} | Failed=${cdpRes.failedRequests.length}`,
+          durationMs: Date.now() - tStart,
+        })
+      } else {
+        const br = await inspectBrowserPage(targetUrl)
+        toolOutput = br.ok
+          ? `HTTP ${br.status} | Title: ${br.title || '(无)'}\n(无头浏览器回退提示: ${cdpRes.message})\n正文摘要:\n${br.textPreview}`
+          : `检查失败: ${cdpRes.message || br.message || '无法访问'}`
+        updateLastTrace({ status: br.ok ? 'ok' : 'error', detail: br.ok ? `HTTP ${br.status} (fallback)` : '访问失败', durationMs: Date.now() - tStart })
+      }
+    } else if (actionName === 'ssh_inspect') {
+      pushTrace({ id: tid(), tool: 'read_files', label: '检测本机 SSH 与 gh 状态', detail: '~/.ssh & gh', status: 'running' })
+      const sr = await inspectGitSshAndGh()
+      toolOutput = JSON.stringify(sr, null, 2)
+      updateLastTrace({
+        status: sr.ok ? 'ok' : 'error',
+        detail: sr.hasKey ? `已检测到 ${sr.keyType} 公钥` : '未检测到 SSH 公钥',
+        durationMs: Date.now() - tStart,
+      })
+    } else if (actionName === 'ssh_keygen') {
+      const email = String(act.email ?? 'starark@local').trim()
+      const descCmd = `ssh-keygen -t ed25519 -C "${email}"`
+      if (settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
+        const rebuilt = rebuildWorkspaceDiffs(editMap)
+        return {
+          ok: true,
+          pendingCommand: {
+            command: descCmd,
+            reason: String(act.reason ?? '生成本地 ed25519 SSH 密钥对'),
+            convMessages: conv,
+            priorTurnsCount: priorTurns.length,
+            skillId: skill?.id,
+            traces: [...traces],
+          },
+          summary: '',
+          traces,
+          ...rebuilt,
+          autoApplied: autoAppliedThisTurn,
+        }
+      }
+      pushTrace({ id: tid(), tool: 'run_command', label: '生成 SSH 密钥', detail: email, status: 'running' })
+      const kr = await generateSshKey(email)
+      toolOutput = `${kr.message}\nkeyPath: ${kr.keyPath}\npublicKey: ${kr.publicKey}`
+      updateLastTrace({ status: kr.ok ? 'ok' : 'error', detail: kr.ok ? '已生成/读取公钥' : '生成失败', durationMs: Date.now() - tStart })
+    } else if (actionName === 'remote_repo_create') {
+      const rName = String(act.repoName ?? repo.name).trim()
+      const vis = String(act.visibility ?? 'private') === 'public' ? 'public' : 'private'
+      const rUrl = String(act.remoteUrl ?? '').trim()
+      const descCmd = rUrl ? `git remote add origin ${rUrl} && git push -u origin HEAD` : `gh repo create ${rName} --${vis} --source=. --push`
+      if (settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
+        const rebuilt = rebuildWorkspaceDiffs(editMap)
+        return {
+          ok: true,
+          pendingCommand: {
+            command: descCmd,
+            reason: String(act.reason ?? '创建或绑定远端 Git 仓库并推送'),
+            convMessages: conv,
+            priorTurnsCount: priorTurns.length,
+            skillId: skill?.id,
+            traces: [...traces],
+          },
+          summary: '',
+          traces,
+          ...rebuilt,
+          autoApplied: autoAppliedThisTurn,
+        }
+      }
+      pushTrace({ id: tid(), tool: 'run_command', label: '创建并绑定远端仓库', detail: rUrl || rName, status: 'running' })
+      const rr = await createOrBindRemoteRepo({ path: execPath, repoName: rName, visibility: vis, remoteUrl: rUrl })
+      toolOutput = `${rr.message}${rr.remoteUrl ? `\norigin: ${rr.remoteUrl}` : ''}`
+      updateLastTrace({ status: rr.ok ? 'ok' : 'error', detail: rr.ok ? '已绑定并推送' : '创建失败', durationMs: Date.now() - tStart })
     } else {
-      toolOutput = `未知 action "${actionName}"，请从 list_files / search_text / read_files / fetch_url / edit_file / create_file / run_command / final 中选择。`
+      toolOutput = `未知 action "${actionName}"，请从 list_files / search_text / read_files / fetch_url / git_status / git_diff / list_skills / browser_inspect / ssh_inspect / ssh_keygen / remote_repo_create / edit_file / create_file / run_command / final 中选择。`
     }
 
     conv.push({ role: 'user', content: `[工具返回 ${actionName}]\n${toolOutput}` })
@@ -901,6 +1126,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
   const rebuilt = rebuildWorkspaceDiffs(editMap)
   return {
     ok: true,
+    intentMode,
     summary: finalSummary,
     traces,
     ...rebuilt,

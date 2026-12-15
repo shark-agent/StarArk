@@ -1,0 +1,597 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Archive,
+  ArchiveRestore,
+  ChevronDown,
+  ChevronRight,
+  FolderGit2,
+  FolderPlus,
+  Info,
+  Layers,
+  List,
+  Loader2,
+  MessageSquarePlus,
+  MoreHorizontal,
+  Package,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  Settings,
+  Share2,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react'
+import type { AgentThread, RepoItem, Skill, ViewMode } from '../types/agent'
+import { Tooltip } from './ui/Tooltip'
+
+interface Props {
+  view: ViewMode
+  threads: AgentThread[]
+  repos: RepoItem[]
+  activeThreadId: string
+  runningThreadIds: string[]
+  skills: Skill[]
+  activeSkillId: string
+  collapsed?: boolean
+  mobileOpen?: boolean
+  onCloseMobile?: () => void
+  onNewThread: () => void
+  onNewThreadForRepo: (repoId: string) => void
+  onRenameRepo?: (repoId: string, name: string) => void
+  onSelectThread: (id: string) => void
+  onDeleteThread: (id: string) => void
+  onArchiveThread: (id: string, archived: boolean) => void
+  onTogglePinThread: (id: string) => void
+  onRenameThread: (id: string, title: string) => void
+  onShareThread: (id: string) => void
+  onSelectSkill: (id: string) => void
+  onAddSkill: () => void
+  onOpenSettings: () => void
+  onOpenOnboarding: () => void
+  onOpenAbout?: () => void
+}
+
+const skIcon = { ci: Terminal, shield: ShieldCheck, zap: Zap, pkg: Package }
+
+export default function ThreadSidebar({
+  view,
+  threads,
+  repos,
+  activeThreadId,
+  runningThreadIds,
+  skills,
+  activeSkillId,
+  collapsed,
+  mobileOpen,
+  onCloseMobile,
+  onNewThread,
+  onNewThreadForRepo,
+  onRenameRepo,
+  onSelectThread,
+  onDeleteThread,
+  onArchiveThread,
+  onTogglePinThread,
+  onRenameThread,
+  onShareThread,
+  onSelectSkill,
+  onAddSkill,
+  onOpenSettings,
+  onOpenOnboarding,
+  onOpenAbout,
+}: Props) {
+  const [filter, setFilter] = useState<'all' | 'running' | 'pending' | 'archived'>('all')
+  const [groupByRepo, setGroupByRepo] = useState<boolean>(true)
+  const [collapsedRepos, setCollapsedRepos] = useState<Record<string, boolean>>({})
+  const [skillsExpanded, setSkillsExpanded] = useState(false)
+  const [skillSearchOpen, setSkillSearchOpen] = useState(false)
+  const [sq, setSq] = useState('')
+  const [menuThreadId, setMenuThreadId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameText, setRenameText] = useState('')
+  const renameInputRef = useRef<HTMLInputElement>(null)
+  const [renamingRepoId, setRenamingRepoId] = useState<string | null>(null)
+  const [repoRenameText, setRepoRenameText] = useState('')
+
+  useEffect(() => {
+    if (!menuThreadId) return
+    const close = () => setMenuThreadId(null)
+    window.addEventListener('click', close)
+    return () => window.removeEventListener('click', close)
+  }, [menuThreadId])
+
+  useEffect(() => {
+    if (renamingId) renameInputRef.current?.focus()
+  }, [renamingId])
+
+  const activeThreads = threads.filter((t) => !t.archived)
+  const archivedThreads = threads.filter((t) => Boolean(t.archived))
+  const runningCount = runningThreadIds.filter((id) => activeThreads.some((t) => t.id === id)).length
+  const pendingCount = activeThreads.filter((t) => !runningThreadIds.includes(t.id) && !t.applied && t.files.length > 0).length
+
+  const visibleThreads = (filter === 'archived'
+    ? archivedThreads
+    : activeThreads.filter((t) => {
+        if (filter === 'running') return runningThreadIds.includes(t.id)
+        if (filter === 'pending') return !runningThreadIds.includes(t.id) && !t.applied && t.files.length > 0
+        return true
+      })
+  )
+    .slice()
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+
+  const filteredSkills = skills.filter((s) => s.name.toLowerCase().includes(sq.toLowerCase()))
+
+  const commitRename = (id: string) => {
+    const trimmed = renameText.trim()
+    if (trimmed) onRenameThread(id, trimmed)
+    setRenamingId(null)
+  }
+
+  const renderThreadCard = (t: AgentThread, hideRepoName = false) => {
+    const isRunning = runningThreadIds.includes(t.id)
+    const isPending = !isRunning && !t.applied && t.files.length > 0
+    const isApplied = !isRunning && t.applied && t.files.length > 0
+    const active = view === 'chat' && t.id === activeThreadId
+    const menuOpen = menuThreadId === t.id
+
+    return (
+      <div
+        key={t.id}
+        data-thread-id={t.id}
+        className={`group relative rounded-md transition ${
+          active
+            ? 'bg-white shadow-sm ring-1 ring-slate-200/90'
+            : 'hover:bg-slate-200/50'
+        }`}
+      >
+        {renamingId === t.id ? (
+          <div className="px-2 py-1">
+            <input
+              ref={renameInputRef}
+              value={renameText}
+              onChange={(e) => setRenameText(e.target.value)}
+              onBlur={() => commitRename(t.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitRename(t.id)
+                if (e.key === 'Escape') setRenamingId(null)
+              }}
+              className="w-full h-6 px-1.5 rounded border border-slate-400 bg-white text-xs text-slate-900 outline-none"
+            />
+          </div>
+        ) : (
+          <button
+            onClick={() => { onSelectThread(t.id); onCloseMobile?.() }}
+            className="w-full text-left px-2 py-1.5 flex items-center gap-1.5 min-w-0"
+          >
+            {isRunning ? (
+              <Loader2 size={11} className="animate-spin text-blue-600 shrink-0" />
+            ) : t.pinned ? (
+              <Pin size={10} className="text-blue-600 shrink-0" />
+            ) : (
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isPending ? 'bg-amber-500' : isApplied ? 'bg-emerald-500' : 'bg-slate-300'
+                }`}
+              />
+            )}
+            <span className={`text-[12px] truncate flex-1 min-w-0 ${active ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'}`}>
+              {t.title || '新对话'}
+            </span>
+            {!hideRepoName && t.repoName && (
+              <span className="text-[10px] font-mono text-slate-400 shrink-0 max-w-[54px] truncate group-hover:hidden">
+                {t.repoName}
+              </span>
+            )}
+            {(t.worktreeIsolated || t.worktreePath) && (
+              <span className="text-[9px] font-mono px-1 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0 group-hover:hidden">
+                WT
+              </span>
+            )}
+            {t.files.length > 0 && (
+              <span className={`text-[10px] font-mono px-1 rounded shrink-0 group-hover:hidden ${isPending ? 'bg-amber-50 text-amber-700' : isApplied ? 'bg-emerald-50 text-emerald-700' : 'text-slate-400'}`}>
+                {t.files.length}
+              </span>
+            )}
+            <span className="text-[10px] font-mono text-slate-400 shrink-0 group-hover:hidden">
+              {t.updatedAt.slice(0, 5)}
+            </span>
+          </button>
+        )}
+
+        <div className={`absolute right-1 top-1 flex items-center gap-0.5 transition ${menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+          <Tooltip content="更多操作 (置顶/分享/归档/删除)">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setMenuThreadId(menuOpen ? null : t.id)
+              }}
+              aria-label="对话更多操作"
+              className="p-1 rounded text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition"
+            >
+              <MoreHorizontal size={13} />
+            </button>
+          </Tooltip>
+          <Tooltip content="删除对话">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onDeleteThread(t.id)
+              }}
+              aria-label="移除对话"
+              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+            >
+              <X size={12} />
+            </button>
+          </Tooltip>
+        </div>
+
+        {menuOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute right-1.5 top-8 z-30 w-40 rounded-xl border border-slate-200 bg-white shadow-xl p-1 text-xs text-slate-700 fade-up"
+          >
+            <button
+              type="button"
+              onClick={() => { onTogglePinThread(t.id); setMenuThreadId(null) }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+            >
+              {t.pinned ? <PinOff size={12} /> : <Pin size={12} />}
+              <span>{t.pinned ? '取消置顶' : '置顶对话'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRenameText(t.title || '新对话')
+                setRenamingId(t.id)
+                setMenuThreadId(null)
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+            >
+              <Pencil size={12} />
+              <span>重命名</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { onShareThread(t.id); setMenuThreadId(null) }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+            >
+              <Share2 size={12} />
+              <span>分享 / 导出</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { onArchiveThread(t.id, !t.archived); setMenuThreadId(null) }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+            >
+              {t.archived ? <ArchiveRestore size={12} /> : <Archive size={12} />}
+              <span>{t.archived ? '取消归档' : '归档对话'}</span>
+            </button>
+            <div className="my-1 border-t border-slate-100" />
+            <button
+              type="button"
+              onClick={() => { onDeleteThread(t.id); setMenuThreadId(null) }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 text-rose-600 text-left"
+            >
+              <Trash2 size={12} />
+              <span>删除对话</span>
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const useGrouped = groupByRepo && filter !== 'archived' && repos.length >= 1
+  const pinnedThreads = filter !== 'archived' ? visibleThreads.filter((t) => Boolean(t.pinned)) : []
+  const unpinnedThreads = useGrouped ? visibleThreads.filter((t) => !t.pinned) : visibleThreads
+  const repoGroups = repos.map((r) => ({
+    repo: r,
+    items: unpinnedThreads.filter((t) => t.repoPath === r.path),
+  }))
+  const unmatchedThreads = unpinnedThreads.filter((t) => !repos.some((r) => r.path === t.repoPath))
+
+  const toggleRepoCollapse = (repoId: string) => {
+    setCollapsedRepos((prev) => ({ ...prev, [repoId]: !prev[repoId] }))
+  }
+
+  return (
+    <aside
+      className={`${
+        mobileOpen
+          ? 'fixed inset-y-0 left-0 z-40 flex shadow-2xl w-[264px]'
+          : collapsed
+            ? 'hidden'
+            : 'hidden md:flex md:w-[228px] lg:w-[244px]'
+      } shrink-0 border-r border-slate-200/80 bg-[#F7F8FA] flex-col`}
+    >
+      <div className="px-3 pt-3 pb-2 space-y-2.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => { onNewThread(); onCloseMobile?.() }}
+            className="flex-1 h-9 px-3 rounded-lg bg-slate-900 text-white text-[13px] font-medium hover:bg-slate-800 flex items-center justify-center gap-2 shadow-sm transition"
+          >
+            <MessageSquarePlus size={14} />
+            <span>新建对话</span>
+          </button>
+          {mobileOpen && onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="收起侧栏"
+              className="md:hidden h-9 w-9 rounded-lg border border-slate-200 bg-white text-slate-500 grid place-items-center"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-4 rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[10.5px]">
+          <button
+            onClick={() => setFilter('all')}
+            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+          >
+            全部{activeThreads.length > 0 ? ` ${activeThreads.length}` : ''}
+          </button>
+          <button
+            onClick={() => setFilter('running')}
+            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'running' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+          >
+            运行{runningCount > 0 ? ` ${runningCount}` : ''}
+          </button>
+          <button
+            onClick={() => setFilter('pending')}
+            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'pending' ? 'bg-white text-amber-800 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+          >
+            待改{pendingCount > 0 ? ` ${pendingCount}` : ''}
+          </button>
+          <button
+            onClick={() => setFilter('archived')}
+            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'archived' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+          >
+            归档{archivedThreads.length > 0 ? ` ${archivedThreads.length}` : ''}
+          </button>
+        </div>
+      </div>
+
+      <div className="px-3 flex-1 overflow-y-auto space-y-4 pb-3">
+        <div>
+          <div className="px-1 mb-1.5 text-[11px] font-semibold text-slate-500 flex items-center justify-between gap-1">
+            <span>{filter === 'archived' ? '已归档对话' : '对话与任务'}</span>
+            {filter !== 'archived' && repos.length > 0 && (
+              <Tooltip content={groupByRepo ? '切换为按时间平铺列表' : '切换为按项目分组（多项目并行更清晰）'}>
+                <button
+                  type="button"
+                  onClick={() => setGroupByRepo((v) => !v)}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] font-normal text-slate-600 hover:text-slate-900"
+                >
+                  {groupByRepo ? <Layers size={10} /> : <List size={10} />}
+                  <span>{groupByRepo ? '按项目' : '时间序'}</span>
+                </button>
+              </Tooltip>
+            )}
+          </div>
+          {useGrouped ? (
+            <div className="space-y-2.5">
+              {pinnedThreads.length > 0 && (
+                <div className="space-y-0.5 pb-1.5 border-b border-slate-200/70">
+                  <div className="px-1 py-0.5 flex items-center gap-1 text-[10.5px] font-semibold text-amber-700">
+                    <Pin size={10} />
+                    <span>已置顶</span>
+                    <span className="text-[10px] font-normal text-slate-400">({pinnedThreads.length})</span>
+                  </div>
+                  <div className="space-y-0.5">{pinnedThreads.map((t) => renderThreadCard(t, false))}</div>
+                </div>
+              )}
+              {repoGroups.map(({ repo, items }) => {
+                const isRepoCollapsed = Boolean(collapsedRepos[repo.id])
+                const isRenamingRepo = renamingRepoId === repo.id
+                return (
+                  <div key={repo.id} className="space-y-0.5">
+                    <div className="group/repo flex items-center justify-between gap-1 px-1 py-0.5 rounded hover:bg-slate-200/50 text-[11px] font-semibold text-slate-600">
+                      {isRenamingRepo ? (
+                        <input
+                          autoFocus
+                          value={repoRenameText}
+                          onChange={(e) => setRepoRenameText(e.target.value)}
+                          onBlur={() => {
+                            const next = repoRenameText.trim()
+                            if (next && onRenameRepo) onRenameRepo(repo.id, next)
+                            setRenamingRepoId(null)
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              const next = repoRenameText.trim()
+                              if (next && onRenameRepo) onRenameRepo(repo.id, next)
+                              setRenamingRepoId(null)
+                            } else if (e.key === 'Escape') {
+                              setRenamingRepoId(null)
+                            }
+                          }}
+                          className="flex-1 min-w-0 h-5 px-1.5 rounded border border-slate-300 bg-white text-[11px] font-mono text-slate-900 outline-none"
+                        />
+                      ) : (
+                        <Tooltip content={`${repo.name} · ${repo.path}`}>
+                          <button
+                            type="button"
+                            onClick={() => toggleRepoCollapse(repo.id)}
+                            className="inline-flex items-center gap-1 min-w-0 flex-1 text-left"
+                          >
+                            {isRepoCollapsed ? <ChevronRight size={11} className="text-slate-400 shrink-0" /> : <ChevronDown size={11} className="text-slate-400 shrink-0" />}
+                            <FolderGit2 size={11} className="text-slate-400 shrink-0" />
+                            <span className="truncate font-mono">{repo.name}</span>
+                            <span className="text-[10px] font-normal text-slate-400 shrink-0">({items.length})</span>
+                          </button>
+                        </Tooltip>
+                      )}
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {onRenameRepo && !isRenamingRepo && (
+                          <Tooltip content="自定义项目显示名称">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingRepoId(repo.id)
+                                setRepoRenameText(repo.name)
+                              }}
+                              aria-label={`重命名 ${repo.name}`}
+                              className="opacity-0 group-hover/repo:opacity-100 p-0.5 rounded hover:bg-slate-200/80 text-slate-400 hover:text-slate-900 transition-opacity"
+                            >
+                              <Pencil size={10} />
+                            </button>
+                          </Tooltip>
+                        )}
+                        <Tooltip content={`在 ${repo.name} 中新建对话`}>
+                          <button
+                            type="button"
+                            onClick={() => { onNewThreadForRepo(repo.id); onCloseMobile?.() }}
+                            aria-label={`在 ${repo.name} 中新建对话`}
+                            className="p-0.5 rounded hover:bg-slate-200/80 text-slate-500 hover:text-slate-900 shrink-0"
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </Tooltip>
+                      </div>
+                    </div>
+                    {!isRepoCollapsed && (
+                      items.length === 0 ? (
+                        <div className="px-2 py-1.5 text-[10.5px] text-slate-400">
+                          点 + 为 {repo.name} 开新任务
+                        </div>
+                      ) : (
+                        <div className="space-y-0.5 pl-1">{items.map((t) => renderThreadCard(t, true))}</div>
+                      )
+                    )}
+                  </div>
+                )
+              })}
+              {unmatchedThreads.length > 0 && (
+                <div className="space-y-0.5">
+                  <div className="px-1 text-[10.5px] font-semibold text-slate-500">其他项目</div>
+                  <div className="space-y-0.5">{unmatchedThreads.map((t) => renderThreadCard(t, false))}</div>
+                </div>
+              )}
+            </div>
+          ) : visibleThreads.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-200 bg-white/50 px-3 py-4 text-center text-[11px] text-slate-400">
+              {filter === 'running'
+                ? '暂无运行中对话'
+                : filter === 'pending'
+                  ? '暂无待确认变更'
+                  : filter === 'archived'
+                    ? '暂无已归档对话'
+                    : '点击上方新建对话开始'}
+            </div>
+          ) : (
+            <div className="space-y-1">{visibleThreads.map((t) => renderThreadCard(t, false))}</div>
+          )}
+        </div>
+
+        <div className="pt-1 border-t border-slate-200/60">
+          <div className="flex items-center px-1 py-1 text-[11px] font-semibold text-slate-500">
+            <button
+              type="button"
+              onClick={() => setSkillsExpanded((v) => !v)}
+              className="inline-flex items-center gap-1 min-w-0 flex-1 text-left hover:text-slate-800"
+            >
+              {skillsExpanded ? <ChevronDown size={11} className="shrink-0" /> : <ChevronRight size={11} className="shrink-0" />}
+              <span>技能模板 (/ 唤起)</span>
+              <span className="ml-1 text-[10px] font-medium bg-slate-200/80 text-slate-600 rounded px-1">{skills.length}</span>
+            </button>
+            {skillsExpanded && (
+              <button onClick={() => { setSkillSearchOpen((v) => !v); setSq('') }} aria-label="搜索技能" className="text-slate-400 hover:text-slate-700 p-0.5">
+                <Search size={12} />
+              </button>
+            )}
+            <Tooltip content="新建技能模板">
+              <button onClick={() => { onAddSkill(); onCloseMobile?.() }} aria-label="新建技能模板" className="ml-1 text-slate-400 hover:text-slate-700 p-0.5">
+                <Plus size={13} />
+              </button>
+            </Tooltip>
+          </div>
+          {skillsExpanded && (
+            <>
+              {skillSearchOpen && (
+                <input
+                  value={sq}
+                  onChange={(e) => setSq(e.target.value)}
+                  placeholder="筛选技能..."
+                  className="w-full h-7 mb-1.5 px-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-slate-900"
+                />
+              )}
+              <div className="space-y-0.5 mt-1">
+                {filteredSkills.map((s) => {
+                  const Ic = skIcon[s.icon]
+                  const active = view === 'skill' && s.id === activeSkillId
+                  return (
+                    <button
+                      key={s.id}
+                      onClick={() => { onSelectSkill(s.id); onCloseMobile?.() }}
+                      className={`w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-md transition ${
+                        active ? 'bg-white shadow-sm ring-1 ring-slate-200' : 'hover:bg-slate-200/50'
+                      }`}
+                    >
+                      <Ic size={12} className={active ? 'text-slate-900 shrink-0' : 'text-slate-500 shrink-0'} />
+                      <span className="text-[11.5px] font-medium text-slate-800 truncate flex-1">{s.name}</span>
+                      {!s.enabled && <span className="text-[9px] text-slate-400 border border-slate-200 rounded px-1">停用</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="h-10 shrink-0 border-t border-slate-200/80 px-2.5 flex items-center justify-between gap-1 bg-[#F7F8FA]">
+        <button
+          type="button"
+          onClick={() => { onOpenSettings(); onCloseMobile?.() }}
+          className={`flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1 rounded-md text-left transition ${view === 'settings' ? 'bg-white shadow-sm' : 'hover:bg-slate-200/60'}`}
+        >
+          <span className="w-6 h-6 rounded-full bg-gradient-to-br from-slate-700 to-slate-900 text-white text-[10px] font-semibold grid place-items-center shrink-0">张</span>
+          <span className="text-xs font-medium text-slate-800 truncate">开发者工作区</span>
+        </button>
+        <div className="flex items-center gap-0.5 shrink-0">
+          {onOpenAbout && (
+            <Tooltip content="关于 StarArk" side="top">
+              <button
+                type="button"
+                onClick={() => { onOpenAbout(); onCloseMobile?.() }}
+                aria-label="关于 StarArk"
+                className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/60"
+              >
+                <Info size={14} />
+              </button>
+            </Tooltip>
+          )}
+          <Tooltip content="接入本地项目" side="top">
+            <button
+              type="button"
+              onClick={() => { onOpenOnboarding(); onCloseMobile?.() }}
+              aria-label="接入本地项目"
+              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/60"
+            >
+              <FolderPlus size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip content="模型与安全设置" side="top" shortcut="Ctrl+,">
+            <button
+              type="button"
+              onClick={() => { onOpenSettings(); onCloseMobile?.() }}
+              aria-label="模型与安全设置"
+              className={`p-1.5 rounded-md hover:bg-slate-200/60 ${view === 'settings' ? 'text-slate-900 bg-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+            >
+              <Settings size={14} />
+            </button>
+          </Tooltip>
+        </div>
+      </div>
+    </aside>
+  )
+}
