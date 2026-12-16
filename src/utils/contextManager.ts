@@ -2,18 +2,38 @@ import type { AgentThread, ChatTurn, ModelProvider, Skill, TokenUsage, Workbench
 
 export const AUTO_COMPACT_RATIO = 0.72
 
+// Cache immutable text values, not mutable turns/threads. Bound both retained UTF-16
+// units and entries; oversized tool outputs are scanned without being retained.
+const TOKEN_CACHE_MAX_CHARS = 2_000_000
+const TOKEN_CACHE_MAX_ENTRIES = 256
+const tokenCache = new Map<string, number>()
+let tokenCacheChars = 0
+
 /**
  * Estimate token count cleanly across CJK and ASCII/code text.
  */
 export function estimateTokens(text: string): number {
   if (!text) return 0
+  const cached = tokenCache.get(text)
+  if (cached !== undefined) return cached
   let cjk = 0
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
     if (code >= 0x4e00 && code <= 0x9fff) cjk++
   }
   const rest = text.length - cjk
-  return Math.max(1, Math.ceil(cjk / 1.55 + rest / 3.8))
+  const tokens = Math.max(1, Math.ceil(cjk / 1.55 + rest / 3.8))
+  if (text.length <= TOKEN_CACHE_MAX_CHARS) {
+    // FIFO eviction avoids promoting every cache hit on the rendering hot path.
+    while (tokenCache.size >= TOKEN_CACHE_MAX_ENTRIES || tokenCacheChars + text.length > TOKEN_CACHE_MAX_CHARS) {
+      const oldest = tokenCache.keys().next().value!
+      tokenCache.delete(oldest)
+      tokenCacheChars -= oldest.length
+    }
+    tokenCache.set(text, tokens)
+    tokenCacheChars += text.length
+  }
+  return tokens
 }
 
 export function getModelContextLimit(model: string): number {
