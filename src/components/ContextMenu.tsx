@@ -62,7 +62,7 @@ export default function ContextMenu({ x, y, items, onClose }: Props) {
       role="menu"
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: pos.left, top: pos.top }}
-      className="fixed z-[100] min-w-[196px] max-w-[260px] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-md shadow-xl p-1.5 text-[12.5px] text-slate-700 select-none fade-up"
+      className="fixed z-[200] min-w-[196px] max-w-[260px] rounded-xl border border-slate-200 bg-white/95 backdrop-blur-md shadow-xl p-1.5 text-[12.5px] text-slate-700 select-none fade-up"
     >
       {items.map((item) => (
         <div key={item.id}>

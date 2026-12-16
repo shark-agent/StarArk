@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   ExternalLink,
-  FileCode2,
   FolderGit2,
   Globe,
   History,
@@ -27,7 +25,6 @@ import {
   getLatestLiveBrowserState,
   liveBrowserAction,
   openNativeBrowserWindow,
-  scanProjectFiles,
   setBrowserOccluded,
   syncEmbeddedBrowser,
   type ControlledBrowserResult,
@@ -56,12 +53,7 @@ interface BrowserPageTab {
 
 const BROWSER_TABS_KEY = 'starark_browser_tabs'
 const BROWSER_ACTIVE_TAB_KEY = 'starark_browser_active_tab'
-
-type OmnibarItem =
-  | { id: string; kind: 'navigate'; url: string; title: string; subtitle: string }
-  | { id: string; kind: 'history'; url: string; title: string; subtitle: string }
-  | { id: string; kind: 'preset'; url: string; title: string; subtitle: string }
-  | { id: string; kind: 'file'; file: string; title: string; subtitle: string }
+const mountedTabUrls = new Map<string, string>()
 
 const HISTORY_KEY = 'starark_browser_history'
 
@@ -163,7 +155,7 @@ function SiteIcon({ url }: { url: string }) {
   }
 }
 
-export default function BrowserTab({ initialUrl = 'https://github.com', repoPath = '', onOpenFileInTree }: Props) {
+export default function BrowserTab({ initialUrl = 'https://github.com', repoPath = '', onOpenFileInTree: _onOpenFileInTree }: Props) {
   const isTauriEnv = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
   const defaultUrl =
     getLatestLiveBrowserState()?.url ||
@@ -197,6 +189,68 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
   const [activeUrl, setActiveUrl] = useState(resolvedActiveTab ? resolvedActiveTab.url : defaultUrl)
   const activeTabIdRef = useRef(currentTabId)
   activeTabIdRef.current = currentTabId
+  const tabRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const suppressTabClickRef = useRef(false)
+  const [dragState, setDragState] = useState<{ id: string; offsetX: number } | null>(null)
+
+  const startTabDrag = (e: React.PointerEvent<HTMLDivElement>, tabId: string) => {
+    if (e.button !== 0 || tabs.length <= 1) return
+    if ((e.target as HTMLElement).closest('button')) return
+    let anchorX = e.clientX
+    let dragging = false
+    document.body.style.userSelect = 'none'
+
+    const onMove = (mv: PointerEvent) => {
+      const dx = mv.clientX - anchorX
+      if (!dragging && Math.abs(dx) > 5) {
+        dragging = true
+        suppressTabClickRef.current = true
+      }
+      if (!dragging) return
+
+      let swapped = false
+      for (const [otherId, el] of Object.entries(tabRefs.current)) {
+        if (!el || otherId === tabId) continue
+        const r = el.getBoundingClientRect()
+        const mid = r.left + r.width / 2
+        const selfEl = tabRefs.current[tabId]
+        const selfLeft = selfEl ? selfEl.getBoundingClientRect().left : mv.clientX
+        if ((mv.clientX > mid && selfLeft < r.left) || (mv.clientX < mid && selfLeft > r.left)) {
+          const shift = selfLeft < r.left ? r.width + 4 : -(r.width + 4)
+          anchorX += shift
+          swapped = true
+          setTabs((prev) => {
+            const fromIdx = prev.findIndex((t) => t.id === tabId)
+            const toIdx = prev.findIndex((t) => t.id === otherId)
+            if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return prev
+            const next = prev.slice()
+            const [moved] = next.splice(fromIdx, 1)
+            next.splice(toIdx, 0, moved)
+            return next
+          })
+          break
+        }
+      }
+      setDragState({ id: tabId, offsetX: swapped ? mv.clientX - anchorX : dx })
+    }
+
+    const onUp = () => {
+      document.body.style.userSelect = ''
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      setDragState(null)
+      if (dragging) {
+        window.setTimeout(() => {
+          suppressTabClickRef.current = false
+        }, 60)
+      }
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
 
   useEffect(() => {
     try {
@@ -218,7 +272,6 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
     setActiveTabId(target.id)
     setUrlInput(target.url)
     setActiveUrl(target.url)
-    setDropdownOpen(false)
   }
 
   const openNewTab = (rawUrl?: string) => {
@@ -229,7 +282,6 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
     setActiveTabId(id)
     setUrlInput(url)
     setActiveUrl(url)
-    setDropdownOpen(false)
     if (!rawUrl) {
       window.setTimeout(() => {
         inputRef.current?.focus()
@@ -274,19 +326,12 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
   const [mountErr, setMountErr] = useState('')
   const [probeState, setProbeState] = useState<'idle' | 'checking' | 'ok' | 'unreachable'>('idle')
 
-  // Omnibar states
-  const [dropdownOpen, setDropdownOpen] = useState(false)
-  const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null)
-  const [selectedIdx, setSelectedIdx] = useState(0)
   const [history, setHistory] = useState<HistoryEntry[]>(loadHistory)
   const [repoWebUrl, setRepoWebUrl] = useState('')
-  const [repoFiles, setRepoFiles] = useState<string[]>([])
 
-  const omnibarRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const suppressFocusOpenRef = useRef(false)
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const mountedTabUrlsRef = useRef<Map<string, string>>(new Map())
+  const mountedTabUrlsRef = useRef<Map<string, string>>(mountedTabUrls)
 
   const hasActiveUrl = Boolean(activeUrl.trim())
   const isNested = typeof window !== 'undefined' && window.self !== window.top
@@ -379,54 +424,12 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
 
   // Occlude native Tauri child WebView whenever Omnibar dropdown or live Agent overlay is open
   useEffect(() => {
-    setBrowserOccluded('browser-omnibar', dropdownOpen)
-    return () => setBrowserOccluded('browser-omnibar', false)
-  }, [dropdownOpen])
-
-  useEffect(() => {
     const hasLiveOverlay = Boolean(liveStep) && !canEmbedNative
     setBrowserOccluded('browser-live-overlay', hasLiveOverlay)
     return () => setBrowserOccluded('browser-live-overlay', false)
   }, [Boolean(liveStep), canEmbedNative])
 
-  // Close Omnibar dropdown on outside click or Escape & track portal rect
-  useEffect(() => {
-    if (!dropdownOpen) return
-    const updateRect = () => {
-      const r = omnibarRef.current?.getBoundingClientRect()
-      if (r) setDropdownRect({ top: r.bottom + 6, left: r.left, width: Math.max(r.width, 280) })
-    }
-    updateRect()
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (omnibarRef.current?.contains(target)) return
-      const portalEl = document.getElementById('starark-omnibar-portal')
-      if (portalEl?.contains(target)) return
-      setDropdownOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        suppressFocusOpenRef.current = true
-        setDropdownOpen(false)
-        inputRef.current?.blur()
-        window.setTimeout(() => {
-          suppressFocusOpenRef.current = false
-        }, 80)
-      }
-    }
-    document.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('resize', updateRect)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('resize', updateRect)
-    }
-  }, [dropdownOpen])
-
-  // Load repo remote URL & project files for Omnibar suggestions
+  // Load repo remote URL for New Tab quick card
   useEffect(() => {
     if (!repoPath) return
     void fetchGitBranches(repoPath).then((res) => {
@@ -434,13 +437,6 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
       setRepoWebUrl(web)
     })
   }, [repoPath])
-
-  useEffect(() => {
-    if (!dropdownOpen || !repoPath || repoFiles.length > 0) return
-    void scanProjectFiles(repoPath).then((res) => {
-      if (res.ok) setRepoFiles(res.files)
-    })
-  }, [dropdownOpen, repoPath, repoFiles.length])
 
   // Sync native Tauri embedded Chromium WebView bounds & URL directly inside BrowserTab
   useEffect(() => {
@@ -539,7 +535,6 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
     setUrlInput(clean)
     setActiveUrl(clean)
     updateActiveTab(clean, title)
-    setDropdownOpen(false)
     setReloadNonce((n) => n + 1)
     if (!isSameWorkbenchOrigin(clean)) {
       recordVisit(clean, title)
@@ -554,97 +549,6 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
     })
   }
 
-  const omnibarItems = useMemo<OmnibarItem[]>(() => {
-    const q = urlInput.trim()
-    const ql = q.toLowerCase()
-    const items: OmnibarItem[] = []
-
-    if (q && looksLikeUrl(q)) {
-      const norm = normalizeUrl(q)
-      items.push({
-        id: `nav:${norm}`,
-        kind: 'navigate',
-        url: norm,
-        title: `前往 ${formatHostPath(norm)}`,
-        subtitle: norm,
-      })
-    }
-
-    // History matches (or recent when empty / matches activeUrl)
-    const histSource =
-      q && ql !== activeUrl.toLowerCase()
-        ? history.filter((h) => h.url.toLowerCase().includes(ql) || h.title.toLowerCase().includes(ql))
-        : history
-    for (const h of histSource.slice(0, 6)) {
-      if (items.some((x) => x.kind === 'navigate' && x.url === h.url)) continue
-      items.push({
-        id: `hist:${h.url}`,
-        kind: 'history',
-        url: h.url,
-        title: h.title,
-        subtitle: formatHostPath(h.url),
-      })
-    }
-
-    // Repo & local dev presets
-    const presets: { url: string; title: string }[] = []
-    if (repoWebUrl) {
-      presets.push({ url: repoWebUrl, title: '当前仓库主页' })
-      presets.push({
-        url: repoWebUrl.includes('github.com') ? `${repoWebUrl}/pulls` : `${repoWebUrl}/-/merge_requests`,
-        title: '查看 Pull / Merge Requests',
-      })
-    }
-    presets.push(
-      { url: 'https://github.com', title: 'GitHub' },
-      { url: 'http://localhost:3000/', title: '本地开发端口 :3000' },
-      { url: 'http://localhost:5174/', title: '本地开发端口 :5174' },
-    )
-    for (const p of presets) {
-      if (isSameWorkbenchOrigin(p.url)) continue
-      if (q && ql !== activeUrl.toLowerCase() && !p.url.toLowerCase().includes(ql) && !p.title.toLowerCase().includes(ql)) {
-        continue
-      }
-      if (items.some((x) => 'url' in x && x.url === p.url)) continue
-      items.push({
-        id: `preset:${p.url}`,
-        kind: 'preset',
-        url: p.url,
-        title: p.title,
-        subtitle: formatHostPath(p.url),
-      })
-    }
-
-    // File matches when searching non-URL keyword (always include files when not explicit http/localhost URL)
-    if (q && ql !== activeUrl.toLowerCase() && !/^https?:\/\//i.test(q) && !/^(localhost|127\.0\.0\.1)/i.test(q) && onOpenFileInTree) {
-      const matchedFiles = repoFiles.filter((f) => f.toLowerCase().includes(ql)).slice(0, 6)
-      for (const f of matchedFiles) {
-        items.push({
-          id: `file:${f}`,
-          kind: 'file',
-          file: f,
-          title: f.split('/').pop() || f,
-          subtitle: f,
-        })
-      }
-    }
-
-    return items.slice(0, 10)
-  }, [urlInput, activeUrl, history, repoWebUrl, repoFiles, onOpenFileInTree])
-
-  useEffect(() => {
-    setSelectedIdx(0)
-  }, [urlInput, dropdownOpen])
-
-  const executeOmnibarItem = (item: OmnibarItem) => {
-    if (item.kind === 'file') {
-      setDropdownOpen(false)
-      onOpenFileInTree?.(item.file)
-    } else {
-      navigate(item.url, item.kind === 'navigate' ? undefined : item.title)
-    }
-  }
-
   return (
     <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col bg-[#F4F6F9]">
       <div className="shrink-0 px-2 pt-1 bg-[#F4F6F9] flex items-center gap-1 overflow-x-auto">
@@ -653,19 +557,36 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
           return (
             <div
               key={tab.id}
+              ref={(el) => { tabRefs.current[tab.id] = el }}
               role="tab"
               aria-selected={isActive}
-              onClick={() => selectTab(tab.id)}
+              draggable={false}
+              onPointerDown={(e) => startTabDrag(e, tab.id)}
+              onClick={() => {
+                if (suppressTabClickRef.current) return
+                selectTab(tab.id)
+              }}
               onMouseDown={(e) => {
                 if (e.button === 1) {
                   e.preventDefault()
                   closeTab(tab.id)
                 }
               }}
-              className={`group h-7 max-w-[156px] min-w-[80px] pl-2 pr-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
-                isActive
+              style={
+                dragState?.id === tab.id
+                  ? { transform: `translateX(${dragState.offsetX}px)` }
+                  : undefined
+              }
+              className={`group h-7 max-w-[156px] min-w-[80px] pl-2 pr-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium shrink-0 cursor-pointer select-none ${
+                dragState?.id === tab.id
+                  ? 'relative z-20 shadow-md bg-white text-slate-900 rounded-lg cursor-grabbing'
+                  : 'transition-all duration-150'
+              } ${
+                dragState?.id !== tab.id && isActive
                   ? 'bg-white text-slate-900 rounded-t-lg shadow-2xs'
-                  : 'text-slate-500 hover:bg-white/60 hover:text-slate-800 rounded-lg mb-0.5'
+                  : dragState?.id !== tab.id
+                    ? 'text-slate-500 hover:bg-white/60 hover:text-slate-800 rounded-lg mb-0.5'
+                    : ''
               }`}
             >
               <SiteIcon url={tab.url} />
@@ -725,50 +646,26 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
           </div>
         )}
 
-        <div ref={omnibarRef} className="relative flex-1 min-w-0 mx-0.5">
+        <div className="relative flex-1 min-w-0 mx-0.5">
           <div className="flex items-center gap-1.5 h-8 pl-3 pr-1.5 rounded-full border border-transparent bg-[#F3F4F6] hover:bg-[#ECEEF2] focus-within:bg-white focus-within:border-[#4268E8]/40 focus-within:ring-2 focus-within:ring-[#4268E8]/15 transition-all min-w-0">
             <Search size={12} className="text-slate-400 shrink-0" />
             <input
               ref={inputRef}
               type="text"
               value={urlInput}
-              onFocus={(e) => {
-                if (suppressFocusOpenRef.current) return
-                setDropdownOpen(true)
-                e.currentTarget.select()
-              }}
-              onChange={(e) => {
-                setUrlInput(e.target.value)
-                setDropdownOpen(true)
-              }}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setUrlInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault()
-                  setDropdownOpen(true)
-                  setSelectedIdx((i) => (omnibarItems.length > 0 ? (i + 1) % omnibarItems.length : 0))
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault()
-                  setDropdownOpen(true)
-                  setSelectedIdx((i) => (omnibarItems.length > 0 ? (i - 1 + omnibarItems.length) % omnibarItems.length : 0))
-                } else if (e.key === 'Escape') {
+                if (e.key === 'Escape') {
                   e.preventDefault()
                   e.stopPropagation()
-                  suppressFocusOpenRef.current = true
-                  setDropdownOpen(false)
                   inputRef.current?.blur()
-                  window.setTimeout(() => {
-                    suppressFocusOpenRef.current = false
-                  }, 80)
                 } else if (e.key === 'Enter') {
                   e.preventDefault()
-                  if (dropdownOpen && omnibarItems[selectedIdx]) {
-                    executeOmnibarItem(omnibarItems[selectedIdx])
-                  } else {
-                    navigate(urlInput)
-                  }
+                  navigate(urlInput)
                 }
               }}
-              placeholder="搜索文件或输入 URL..."
+              placeholder="输入 URL 并回车访问..."
               className="flex-1 min-w-0 bg-transparent text-[11.5px] font-mono text-slate-700 placeholder:text-slate-400 outline-none"
             />
             {urlInput && (
@@ -776,7 +673,6 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                 type="button"
                 onClick={() => {
                   setUrlInput('')
-                  setDropdownOpen(true)
                   inputRef.current?.focus()
                 }}
                 aria-label="清空输入"
@@ -786,81 +682,6 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
               </button>
             )}
           </div>
-
-          {dropdownOpen &&
-            omnibarItems.length > 0 &&
-            dropdownRect &&
-            typeof document !== 'undefined' &&
-            createPortal(
-              <div
-                id="starark-omnibar-portal"
-                style={{
-                  position: 'fixed',
-                  top: dropdownRect.top,
-                  left: Math.min(dropdownRect.left, Math.max(8, window.innerWidth - dropdownRect.width - 8)),
-                  width: dropdownRect.width,
-                }}
-                role="listbox"
-                className="z-[9999] rounded-2xl border border-slate-200/90 bg-white shadow-2xl py-1.5 max-h-80 overflow-y-auto fade-up"
-              >
-                {omnibarItems.map((item, idx) => {
-                  const active = idx === selectedIdx
-                  return (
-                    <div
-                      key={item.id}
-                      role="option"
-                      aria-selected={active}
-                      onMouseEnter={() => setSelectedIdx(idx)}
-                      className={`group flex items-center justify-between gap-2 px-3 py-1.5 mx-1 rounded-xl text-[12px] cursor-pointer transition ${
-                        active ? 'bg-slate-100 text-slate-900' : 'text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault()
-                          executeOmnibarItem(item)
-                        }}
-                        className="flex items-center gap-2 min-w-0 flex-1 text-left"
-                      >
-                        {item.kind === 'file' ? (
-                          <FileCode2 size={13} className="text-blue-600 shrink-0" />
-                        ) : item.kind === 'history' ? (
-                          <SiteIcon url={item.url} />
-                        ) : item.kind === 'preset' && item.url === repoWebUrl ? (
-                          <FolderGit2 size={13} className="text-slate-600 shrink-0" />
-                        ) : item.kind === 'navigate' ? (
-                          <Search size={13} className="text-blue-600 shrink-0" />
-                        ) : (
-                          <History size={13} className="text-slate-400 shrink-0" />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-medium text-slate-800">{item.title}</div>
-                          {item.subtitle && (
-                            <div className="truncate text-[10.5px] text-slate-400 font-mono">{item.subtitle}</div>
-                          )}
-                        </div>
-                      </button>
-                      {item.kind === 'history' && (
-                        <button
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            removeHistoryItem(item.url)
-                          }}
-                          aria-label="移除历史记录"
-                          className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-rose-600 shrink-0"
-                        >
-                          <X size={11} />
-                        </button>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>,
-              document.body,
-            )}
         </div>
 
         <Tooltip content="刷新页面" side="top">
@@ -1208,23 +1029,138 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
             )}
 
             {!hasActiveUrl ? (
-          <div className="w-full h-full bg-white border border-slate-200 rounded-lg p-6 flex flex-col items-center justify-center text-center gap-3">
-            <Globe size={24} className="text-slate-300" />
-            <div>
-              <div className="text-xs font-semibold text-slate-800">新标签页</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">在上方地址栏输入网址或搜索本地文件</div>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-sm">
-              {(history.length > 0 ? history.slice(0, 4).map((h) => h.url) : ['http://localhost:3000/', 'https://github.com']).map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => navigate(preset)}
-                  className="px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 font-mono text-[11px] text-slate-600 truncate max-w-[200px]"
-                >
-                  {formatHostPath(preset)}
-                </button>
-              ))}
+          <div className="w-full h-full bg-white border border-slate-200/80 rounded-xl overflow-y-auto p-5 sm:p-6">
+            <div className="max-w-md mx-auto space-y-5 py-2">
+              <div className="text-center space-y-1.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#EEF2FF] text-[#4268E8] grid place-items-center mx-auto">
+                  <Globe size={18} />
+                </div>
+                <div className="text-[14px] font-semibold text-slate-900">新标签页</div>
+                <div className="text-[11px] text-slate-400">输入网址、本地开发端口或检索常用开发文档</div>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (urlInput.trim()) navigate(urlInput)
+                }}
+                className="flex items-center gap-2 h-9 px-3.5 rounded-full border border-slate-200/90 bg-[#F6F7F9] focus-within:bg-white focus-within:border-[#4268E8]/50 focus-within:ring-2 focus-within:ring-[#4268E8]/15 transition-all"
+              >
+                <Search size={13} className="text-slate-400 shrink-0" />
+                <input
+                  type="text"
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  placeholder="输入网址（如 localhost:5173 或 github.com）回车访问..."
+                  className="flex-1 min-w-0 bg-transparent text-[12px] text-slate-800 placeholder:text-slate-400 outline-none"
+                />
+                {urlInput.trim() && (
+                  <button
+                    type="submit"
+                    className="h-6 px-2.5 rounded-full bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] shrink-0 transition-colors"
+                  >
+                    前往
+                  </button>
+                )}
+              </form>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold text-slate-500">本地开发与项目</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {repoWebUrl && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(repoWebUrl, '项目远程仓库')}
+                      className="col-span-2 flex items-center gap-2.5 p-2.5 rounded-xl border border-[#C7D2FE]/80 bg-[#EEF2FF]/60 hover:bg-[#EEF2FF] text-left transition-colors"
+                    >
+                      <FolderGit2 size={15} className="text-[#4268E8] shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11.5px] font-semibold text-slate-900 truncate">当前项目远程仓库</div>
+                        <div className="text-[10.5px] font-mono text-slate-500 truncate">{formatHostPath(repoWebUrl)}</div>
+                      </div>
+                    </button>
+                  )}
+                  {[
+                    { label: 'Vite 前端开发', url: 'http://localhost:5173/' },
+                    { label: 'React / Next.js', url: 'http://localhost:3000/' },
+                    { label: 'Tauri 桌面端口', url: 'http://localhost:1420/' },
+                    { label: '本地后端服务', url: 'http://localhost:8080/' },
+                  ].map((port) => (
+                    <button
+                      key={port.url}
+                      type="button"
+                      onClick={() => navigate(port.url, port.label)}
+                      className="flex items-center gap-2 p-2 rounded-xl border border-slate-200/80 bg-[#FAFBFD] hover:bg-slate-100/80 hover:border-slate-300/80 text-left transition-colors"
+                    >
+                      <Globe size={13} className="text-[#4268E8] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-medium text-slate-800 truncate">{port.label}</div>
+                        <div className="text-[10px] font-mono text-slate-400 truncate">{formatHostPath(port.url)}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold text-slate-500">常用开发导航</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: 'GitHub', url: 'https://github.com' },
+                    { label: 'MDN 中文文档', url: 'https://developer.mozilla.org/zh-CN/' },
+                    { label: 'Can I Use', url: 'https://caniuse.com' },
+                    { label: 'NPM 包仓库', url: 'https://www.npmjs.com' },
+                    { label: 'Crates.io', url: 'https://crates.io' },
+                    { label: 'Stack Overflow', url: 'https://stackoverflow.com' },
+                  ].map((site) => (
+                    <button
+                      key={site.url}
+                      type="button"
+                      onClick={() => navigate(site.url, site.label)}
+                      className="flex items-center gap-2 px-2.5 py-2 rounded-xl border border-slate-200/80 bg-white hover:bg-slate-50 hover:border-slate-300 text-left transition-colors min-w-0"
+                    >
+                      <SiteIcon url={site.url} />
+                      <span className="text-[11px] font-medium text-slate-700 truncate">{site.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {history.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                      <History size={11} /> 最近访问
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {history.slice(0, 6).map((h) => (
+                      <div
+                        key={h.url}
+                        className="group flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-slate-50 transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => navigate(h.url, h.title)}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                        >
+                          <SiteIcon url={h.url} />
+                          <span className="text-[11.5px] font-medium text-slate-700 truncate">{h.title || formatHostPath(h.url)}</span>
+                          <span className="text-[10.5px] font-mono text-slate-400 truncate ml-auto">{formatHostPath(h.url)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="移除历史"
+                          onClick={() => removeHistoryItem(h.url)}
+                          className="w-5 h-5 rounded-full grid place-items-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                        >
+                          <X size={10} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         ) : isNested || isSelfUrl ? (
@@ -1329,7 +1265,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
           <div
             className={`relative isolate flex-1 min-h-0 bg-white border border-slate-200 rounded-lg overflow-hidden shadow-xs transition-all ${
               viewport === 'mobile' ? 'w-[390px] max-w-full' : 'w-full'
-            } ${dropdownOpen ? 'hidden' : ''}`}
+            }`}
           >
             {tabs
               .filter((tab) => Boolean(tab.url.trim()))

@@ -142,6 +142,12 @@ export default function ChangesInspector({
     }
   }
 
+  const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>(() => ({ [activeTab]: true }))
+
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }))
+  }, [activeTab])
+
   const wideFilesMode = activeTab === 'files' && hasOpenFiles
   const wideBrowserMode = activeTab === 'browser'
 
@@ -248,17 +254,23 @@ export default function ChangesInspector({
         </div>
       </div>
 
-      {activeTab === 'files' ? (
-        <FileTreeTab
-          repoPath={thread.repoPath}
-          ideName={ideName}
-          onMentionFile={onMentionFile}
-          onOpenIde={onOpenIde}
-          onOpenFilesChange={setHasOpenFiles}
-        />
-      ) : activeTab === 'git' ? (
-        <GitTab repoPath={thread.repoPath} worktreePath={thread.worktreePath} settings={settings} onNotice={onNotice} />
-      ) : activeTab === 'browser' ? (
+      {(visitedTabs.files || activeTab === 'files') && (
+        <div className={activeTab === 'files' ? 'flex-1 flex flex-col min-h-0' : 'hidden'}>
+          <FileTreeTab
+            repoPath={thread.repoPath}
+            ideName={ideName}
+            onMentionFile={onMentionFile}
+            onOpenIde={onOpenIde}
+            onOpenFilesChange={setHasOpenFiles}
+          />
+        </div>
+      )}
+      {(visitedTabs.git || activeTab === 'git') && (
+        <div className={activeTab === 'git' ? 'flex-1 flex flex-col min-h-0' : 'hidden'}>
+          <GitTab repoPath={thread.repoPath} worktreePath={thread.worktreePath} settings={settings} onNotice={onNotice} />
+        </div>
+      )}
+      {activeTab === 'browser' && (
         <BrowserTab
           repoPath={thread.repoPath}
           onOpenFileInTree={(file) => {
@@ -268,8 +280,9 @@ export default function ChangesInspector({
             }, 40)
           }}
         />
-      ) : (
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      )}
+      {(visitedTabs.review || activeTab === 'review') && (
+      <div className={activeTab === 'review' ? 'flex-1 overflow-y-auto p-4 space-y-4' : 'hidden'}>
         {thread.files.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 bg-[#FBFBFC] p-6 text-center space-y-2 mt-4">
             <div className="text-xs font-semibold text-slate-700">当前会话尚未产生代码变更</div>
