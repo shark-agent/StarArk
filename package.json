@@ -4,7 +4,7 @@
   "description": "",
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^1.92.0",

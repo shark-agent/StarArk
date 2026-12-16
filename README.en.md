@@ -127,3 +127,9 @@ StarArk/
 Both Web dev mode (`npm run dev`) and the Tauri desktop app persist workbench state and file backups in your home directory:
 - **State file**: `~/.starark-workbench/state.json` (connected repos, provider configs, thread history, skills, and checkpoints)
 - **Rollback backups**: `~/.starark-workbench/backups/<taskId>/manifest.json` (used for one-click lossless rollback after workspace writes)
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

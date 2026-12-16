@@ -125,3 +125,9 @@ StarArk/
 无论通过浏览器访问 `npm run dev` 还是运行 Tauri 桌面端，工作台状态与文件备份均持久化于用户主目录：
 - **状态文件**：`~/.starark-workbench/state.json`（包含已接入仓库、模型供应商配置、对话历史、技能模板与运行断点）
 - **回滚备份**：`~/.starark-workbench/backups/<taskId>/manifest.json`（用于工作区写入后的一键无损回滚）
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
