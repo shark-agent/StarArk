@@ -4,7 +4,8 @@
 
 html, body, #root { height: 100%; }
 :root, html, body { color-scheme: light; }
-body { background: #F7F8FA; color: #1F2430; font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+body { background: #F4F5F7; color: #111827; font-size: 13px; font-weight: 450; font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
+button { font-weight: 500; }
 :where(
   input:not([type="checkbox"]):not([type="radio"]):not([class*="bg-"]),
   textarea:not([class*="bg-"]),
@@ -14,8 +15,11 @@ body { background: #F7F8FA; color: #1F2430; font-family: Inter, "PingFang SC", "
   color: #0F172A;
 }
 input[type="checkbox"], input[type="radio"] { color-scheme: light; accent-color: #0F172A; }
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #DDE0E6; border-radius: 8px; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #D8DCE3; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #B8C0CC; }
+::selection { background: rgba(37, 99, 235, 0.14); color: inherit; }
 /* 静态外环替代无限 box-shadow 帧动画，避免空闲时持续触发软件光栅化重绘 */
 .breathe { box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16); }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: none;} }

@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
   ArchiveRestore,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  FileDiff,
   FolderGit2,
   FolderPlus,
   Info,
   Layers,
   List,
   Loader2,
+  MessageSquare,
   MessageSquarePlus,
   MoreHorizontal,
   Package,
@@ -143,10 +146,10 @@ export default function ThreadSidebar({
       <div
         key={t.id}
         data-thread-id={t.id}
-        className={`group relative rounded-md transition ${
+        className={`group relative rounded-lg transition ${
           active
-            ? 'bg-white shadow-sm ring-1 ring-slate-200/90'
-            : 'hover:bg-slate-200/50'
+            ? 'bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/90'
+            : 'hover:bg-white/75'
         }`}
       >
         {renamingId === t.id ? (
@@ -169,17 +172,17 @@ export default function ThreadSidebar({
             className="w-full text-left px-2 py-1.5 flex items-center gap-1.5 min-w-0"
           >
             {isRunning ? (
-              <Loader2 size={11} className="animate-spin text-blue-600 shrink-0" />
+              <Loader2 size={13} className="animate-spin text-blue-600 shrink-0" />
             ) : t.pinned ? (
-              <Pin size={10} className="text-blue-600 shrink-0" />
+              <Pin size={12} className="text-blue-600 shrink-0" />
+            ) : isPending ? (
+              <FileDiff size={13} className="text-amber-600 shrink-0" />
+            ) : isApplied ? (
+              <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
             ) : (
-              <span
-                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                  isPending ? 'bg-amber-500' : isApplied ? 'bg-emerald-500' : 'bg-slate-300'
-                }`}
-              />
+              <MessageSquare size={13} className={active ? 'text-slate-700 shrink-0' : 'text-slate-400 shrink-0'} />
             )}
-            <span className={`text-[12px] truncate flex-1 min-w-0 ${active ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'}`}>
+            <span className={`text-[12.5px] truncate flex-1 min-w-0 ${active ? 'font-semibold text-slate-950' : 'font-medium text-slate-800'}`}>
               {t.title || '新对话'}
             </span>
             {!hideRepoName && t.repoName && (
@@ -342,7 +345,7 @@ export default function ThreadSidebar({
             : sidebarWidth
               ? 'hidden md:flex md:relative'
               : 'hidden md:flex md:relative md:w-[228px] lg:w-[244px]'
-      } shrink-0 border-r border-slate-200/80 bg-[#F7F8FA] flex-col`}
+      } shrink-0 border-r border-slate-200/90 bg-[#F4F5F7] flex-col`}
     >
       {!mobileOpen && !collapsed && (
         <div
@@ -363,7 +366,7 @@ export default function ThreadSidebar({
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => { onNewThread(); onCloseMobile?.() }}
-            className="flex-1 h-9 px-3 rounded-lg bg-slate-900 text-white text-[13px] font-medium hover:bg-slate-800 flex items-center justify-center gap-2 shadow-sm transition"
+            className="flex-1 h-9 px-3 rounded-xl bg-slate-900 text-white text-[13px] font-medium hover:bg-slate-800 flex items-center justify-center gap-2 shadow-sm transition"
           >
             <MessageSquarePlus size={14} />
             <span>新建对话</span>
@@ -380,7 +383,7 @@ export default function ThreadSidebar({
           )}
         </div>
 
-        <div className="grid grid-cols-4 rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[10.5px]">
+        <div className="grid grid-cols-4 rounded-lg border border-slate-200/80 bg-slate-200/70 p-0.5 text-[11.5px] font-medium">
           <button
             onClick={() => setFilter('all')}
             className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
@@ -541,15 +544,16 @@ export default function ThreadSidebar({
         </div>
 
         <div className="pt-1 border-t border-slate-200/60">
-          <div className="flex items-center px-1 py-1 text-[11px] font-semibold text-slate-500">
+          <div className="flex items-center px-1 py-1 text-[12px] font-semibold text-slate-600">
             <button
               type="button"
               onClick={() => setSkillsExpanded((v) => !v)}
-              className="inline-flex items-center gap-1 min-w-0 flex-1 text-left hover:text-slate-800"
+              className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-slate-900"
             >
-              {skillsExpanded ? <ChevronDown size={11} className="shrink-0" /> : <ChevronRight size={11} className="shrink-0" />}
-              <span>技能模板 (/ 唤起)</span>
-              <span className="ml-1 text-[10px] font-medium bg-slate-200/80 text-slate-600 rounded px-1">{skills.length}</span>
+              {skillsExpanded ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
+              <Zap size={12} className="text-amber-500 shrink-0" />
+              <span>技能模板</span>
+              <span className="ml-0.5 text-[10.5px] font-medium bg-slate-200/80 text-slate-600 rounded px-1.5">{skills.length}</span>
             </button>
             {skillsExpanded && (
               <button onClick={() => { setSkillSearchOpen((v) => !v); setSq('') }} aria-label="搜索技能" className="text-slate-400 hover:text-slate-700 p-0.5">
@@ -584,8 +588,8 @@ export default function ThreadSidebar({
                         active ? 'bg-white shadow-sm ring-1 ring-slate-200' : 'hover:bg-slate-200/50'
                       }`}
                     >
-                      <Ic size={12} className={active ? 'text-slate-900 shrink-0' : 'text-slate-500 shrink-0'} />
-                      <span className="text-[11.5px] font-medium text-slate-800 truncate flex-1">{s.name}</span>
+                      <Ic size={14} className={active ? 'text-slate-900 shrink-0' : 'text-slate-500 shrink-0'} />
+                      <span className="text-[12.5px] font-medium text-slate-800 truncate flex-1">{s.name}</span>
                       {!s.enabled && <span className="text-[9px] text-slate-400 border border-slate-200 rounded px-1">停用</span>}
                     </button>
                   )
@@ -596,14 +600,14 @@ export default function ThreadSidebar({
         </div>
       </div>
 
-      <div className="h-10 shrink-0 border-t border-slate-200/80 px-2.5 flex items-center justify-between gap-1 bg-[#F7F8FA]">
+      <div className="h-11 shrink-0 border-t border-slate-200/90 px-2.5 flex items-center justify-between gap-1 bg-[#F4F5F7]">
         <button
           type="button"
           onClick={() => { onOpenSettings(); onCloseMobile?.() }}
-          className={`flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1 rounded-md text-left transition ${view === 'settings' ? 'bg-white shadow-sm' : 'hover:bg-slate-200/60'}`}
+          className={`flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1 rounded-lg text-left transition ${view === 'settings' ? 'bg-white shadow-sm' : 'hover:bg-slate-200/60'}`}
         >
-          <span className="w-6 h-6 rounded-full bg-gradient-to-br from-slate-700 to-slate-900 text-white text-[10px] font-semibold grid place-items-center shrink-0">张</span>
-          <span className="text-xs font-medium text-slate-800 truncate">开发者工作区</span>
+          <span className="w-6 h-6 rounded-full bg-gradient-to-br from-slate-700 to-slate-900 text-white text-[11px] font-semibold grid place-items-center shrink-0">张</span>
+          <span className="text-[12.5px] font-semibold text-slate-800 truncate">开发者工作区</span>
         </button>
         <div className="flex items-center gap-0.5 shrink-0">
           {onOpenAbout && (

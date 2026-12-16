@@ -6,8 +6,10 @@ import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
+  ArrowRight,
   ArrowUp,
   AtSign,
+  Bug,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -24,17 +26,21 @@ import {
   FolderTree,
   Gauge,
   GitFork,
+  GitPullRequest,
   Globe,
   ImagePlus,
   Loader2,
+  MessageSquare,
   PanelRightOpen,
   Pencil,
   Pin,
   PinOff,
   Plus,
+  Rocket,
   RotateCcw,
   Share2,
   Shield,
+  ShieldCheck,
   Slash,
   Sparkles,
   Square,
@@ -126,10 +132,30 @@ const errorCodeMeta: Record<ProviderErrorCode, string> = {
 }
 
 const starters = [
-  { label: '定位并修复报错', prompt: '请先运行类型/构建检查或扫描关键代码，帮我找出当前项目的报错并修复。' },
-  { label: '梳理项目结构', prompt: '扫描当前仓库文件结构，告诉我核心模块入口和主要数据流是怎么设计的。' },
-  { label: '开发一个新功能', prompt: '我想新增一个功能：' },
-  { label: 'Code Review 改动', prompt: '请检查当前 git diff 或核心组件中是否存在空值边界、并发或性能隐患。' },
+  {
+    label: '定位并修复报错',
+    prompt: '请先运行类型/构建检查或扫描关键代码，帮我找出当前项目的报错并修复。',
+    icon: Bug,
+    badgeCls: 'bg-rose-50 text-rose-600 border-rose-200/70',
+  },
+  {
+    label: '梳理项目结构',
+    prompt: '扫描当前仓库文件结构，告诉我核心模块入口和主要数据流是怎么设计的。',
+    icon: FolderTree,
+    badgeCls: 'bg-blue-50 text-blue-600 border-blue-200/70',
+  },
+  {
+    label: '开发一个新功能',
+    prompt: '我想新增一个功能：',
+    icon: Rocket,
+    badgeCls: 'bg-emerald-50 text-emerald-600 border-emerald-200/70',
+  },
+  {
+    label: 'Code Review 改动',
+    prompt: '请检查当前 git diff 或核心组件中是否存在空值边界、并发或性能隐患。',
+    icon: GitPullRequest,
+    badgeCls: 'bg-amber-50 text-amber-600 border-amber-200/70',
+  },
 ]
 
 function renderInline(line: string) {
@@ -587,8 +613,9 @@ export default function ChatThreadView({
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setTitleMenuOpen((v) => !v) }}
-              className="inline-flex items-center gap-1 px-1.5 py-1 -ml-1.5 rounded-md hover:bg-slate-100 text-[13px] font-semibold text-slate-900 min-w-0 max-w-[160px] sm:max-w-[240px] transition"
+              className="inline-flex items-center gap-1.5 px-2 py-1 -ml-1.5 rounded-lg hover:bg-slate-100 text-[13.5px] font-semibold text-slate-900 min-w-0 max-w-[180px] sm:max-w-[260px] transition"
             >
+              <MessageSquare size={14} className="text-slate-500 shrink-0" />
               <span className="truncate">{thread.title || '新对话'}</span>
               <ChevronDown size={13} className="text-slate-400 shrink-0" />
             </button>
@@ -779,32 +806,46 @@ export default function ChatThreadView({
           </div>
         ) : thread.messages.length === 0 ? (
           <div className="max-w-[680px] min-h-full mx-auto flex flex-col justify-center py-6 space-y-6 fade-up">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-[#FBFBFC] text-[11px] text-slate-600">
-                <Sparkles size={12} className="text-blue-600" />
-                <span>自主多步编码 Agent · 支持连续多轮对话</span>
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 text-white grid place-items-center shadow-sm shrink-0">
+                  <Terminal size={17} strokeWidth={2.2} />
+                </div>
+                <div>
+                  <h2 className="text-[21px] font-bold text-slate-950 tracking-tight leading-snug">今天想在 {repo.name} 里做什么？</h2>
+                  <p className="text-[12.5px] text-slate-600 mt-0.5">
+                    输入需求或报错，支持 <kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">@</kbd> 引用文件、<kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">/</kbd> 套用技能模板
+                  </p>
+                </div>
               </div>
-              <h2 className="text-[22px] font-bold text-slate-900 tracking-tight">今天想在 {repo.name} 里做什么？</h2>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                直接输入自然语言描述需求或贴入报错，Agent 会自主搜索源码、读取上下文、编辑文件并跑校验命令；也可以敲 <kbd className="px-1 py-0.5 rounded border bg-slate-50 font-mono text-[10px]">@</kbd> 引用文件，或敲 <kbd className="px-1 py-0.5 rounded border bg-slate-50 font-mono text-[10px]">/</kbd> 套用技能模板。
-              </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {starters.map((st) => (
-                <button
-                  key={st.label}
-                  type="button"
-                  onClick={() => {
-                    setInput(st.prompt)
-                    textareaRef.current?.focus()
-                  }}
-                  className="text-left rounded-xl border border-slate-200 bg-[#FBFBFC] hover:bg-white hover:border-slate-400 px-4 py-3 transition"
-                >
-                  <div className="text-xs font-semibold text-slate-900">{st.label}</div>
-                  <div className="text-[11px] text-slate-500 mt-1 line-clamp-2">{st.prompt}</div>
-                </button>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {starters.map((st) => {
+                const StIcon = st.icon
+                return (
+                  <button
+                    key={st.label}
+                    type="button"
+                    onClick={() => {
+                      setInput(st.prompt)
+                      textareaRef.current?.focus()
+                    }}
+                    className="group text-left rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.08)] hover:border-slate-300 hover:-translate-y-0.5 p-3.5 transition-all flex items-start gap-3"
+                  >
+                    <span className={`w-8 h-8 rounded-lg border grid place-items-center shrink-0 mt-0.5 ${st.badgeCls}`}>
+                      <StIcon size={15} strokeWidth={2} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-semibold text-slate-900">{st.label}</span>
+                        <ArrowRight size={13} className="text-slate-300 group-hover:text-slate-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+                      </div>
+                      <div className="text-[12px] text-slate-600 mt-1 line-clamp-2 leading-relaxed">{st.prompt}</div>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
           </div>
         ) : (
@@ -949,7 +990,7 @@ export default function ChatThreadView({
                       </div>
                     )
                   })()}
-                  <div className="flex items-center gap-2 pt-0.5 text-[11px] text-slate-400 flex-wrap">
+                  <div className="flex items-center gap-2 pt-0.5 text-[11px] text-slate-500 flex-wrap">
                     {m.intentMode && (
                       <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
                         {m.intentMode === 'qa' ? '纯问答' : m.intentMode === 'readonly' ? '只读分析' : '工程执行'}
@@ -1419,8 +1460,10 @@ export default function ChatThreadView({
                 appendImageFiles(e.dataTransfer.files)
               }
             }}
-            className={`rounded-2xl border bg-white shadow-sm transition ${
-              dragOver ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200 focus-within:border-slate-900'
+            className={`rounded-2xl border bg-white shadow-[0_4px_20px_-4px_rgba(15,23,42,0.08),0_1px_3px_rgba(15,23,42,0.04)] transition-all ${
+              dragOver
+                ? 'border-blue-500 ring-2 ring-blue-100'
+                : 'border-slate-200/90 focus-within:border-slate-400 focus-within:shadow-[0_8px_28px_-6px_rgba(37,99,235,0.14),0_0_0_3px_rgba(37,99,235,0.07)]'
             }`}
           >
             <input
@@ -1535,14 +1578,14 @@ export default function ChatThreadView({
               disabled={!repo}
               placeholder={
                 repo
-                  ? '输入需求、贴入报错，或 Ctrl+V 粘贴截图（@ 引用文件，/ 唤起技能）...'
+                  ? '输入需求或报错（@ 引用文件，/ 唤起技能，Ctrl+V 贴图）...'
                   : '请先接入本地项目文件夹...'
               }
-              className="w-full px-3.5 pt-3 pb-2 bg-transparent outline-none text-[13px] leading-relaxed resize-none placeholder:text-slate-400"
+              className="w-full min-h-[60px] px-3.5 pt-3 pb-2 bg-transparent outline-none text-[13px] leading-relaxed resize-none placeholder:text-slate-400"
             />
 
-            <div className="px-3 pb-2.5 flex flex-wrap items-center justify-between gap-2 relative">
-              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <div className="px-3 pb-2.5 flex items-end justify-between gap-2 relative">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                 <div className="relative">
                   <Tooltip content="引用文件 / 技能 / 术语润色 / 协作模式" side="top">
                     <button
@@ -1637,17 +1680,18 @@ export default function ChatThreadView({
                   <button
                     type="button"
                     onClick={() => onChangeWriteMode(thread.writeMode === 'patch' ? 'auto' : 'patch')}
-                    className={`h-7 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition ${
+                    className={`h-7 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition ${
                       thread.writeMode === 'auto'
                         ? 'border-blue-200 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     }`}
                   >
+                    {thread.writeMode === 'auto' ? <Zap size={12} className="shrink-0" /> : <ShieldCheck size={13} className="text-slate-500 shrink-0" />}
                     <span>{thread.writeMode === 'auto' ? '自动写入' : '审阅写入'}</span>
                   </button>
                 </Tooltip>
 
-                <div className="relative min-w-0">
+                <div className="relative min-w-0 max-w-full">
                   <Tooltip content="切换主力模型与推理强度" side="top">
                     <button
                       type="button"
@@ -1655,9 +1699,9 @@ export default function ChatThreadView({
                         e.stopPropagation()
                         setModelMenuOpen((v) => !v)
                       }}
-                      className={`hidden sm:inline-flex items-center gap-1 h-7 px-2 rounded-md border text-[11px] max-w-[136px] truncate transition ${
+                      className={`hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-[12px] font-medium max-w-[144px] transition ${
                         modelReady
-                          ? 'border-slate-200 bg-[#FBFBFC] text-slate-600 hover:bg-slate-100'
+                          ? 'border-slate-200 bg-[#FBFBFC] text-slate-700 hover:bg-slate-100'
                           : 'border-amber-300 bg-amber-50 text-amber-800'
                       }`}
                     >
@@ -1827,7 +1871,7 @@ export default function ChatThreadView({
                     type="button"
                     disabled={!repo || !modelReady || (!input.trim() && attachedImages.length === 0)}
                     onClick={submit}
-                    className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="h-8 px-3.5 rounded-xl bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed transition"
                   >
                     <ArrowUp size={13} /> 发送
                   </button>

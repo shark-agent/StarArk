@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Search,
   Bell,
@@ -17,6 +18,7 @@ import {
   Menu,
   Minus,
   Square,
+  Terminal,
   X,
 } from 'lucide-react'
 import type { AgentThread, RepoItem, Skill, ViewMode } from '../types/agent'
@@ -210,7 +212,7 @@ export default function TopBar({
   const firstAct = quickActions[0]?.act ?? threadCmds[0]?.act ?? skillCmds[0]?.act ?? navCmds[0]?.act
 
   return (
-    <header className="shrink-0 bg-white border-b border-slate-200/80 relative z-30">
+    <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-[0_1px_0_rgba(15,23,42,0.03)] relative z-30">
       <div
         data-tauri-drag-region
         onMouseDown={handleTopBarMouseDown}
@@ -249,16 +251,19 @@ export default function TopBar({
             </Tooltip>
           )}
 
-          <div className="flex items-center gap-1.5 text-[12px] min-w-0 text-slate-500">
-            <button onClick={() => onNavigate('chat')} className="hover:text-slate-900 transition shrink-0 font-medium">
-              StarArk
+          <div className="flex items-center gap-2 text-[13px] min-w-0 text-slate-500">
+            <button onClick={() => onNavigate('chat')} className="inline-flex items-center gap-1.5 hover:text-slate-950 transition shrink-0 font-bold text-slate-900 tracking-tight">
+              <span className="w-5 h-5 rounded-md bg-slate-900 text-white grid place-items-center shrink-0 shadow-2xs">
+                <Terminal size={11} strokeWidth={2.4} />
+              </span>
+              <span>StarArk</span>
             </button>
             <span className="text-slate-300 shrink-0">/</span>
             {view === 'settings' && <span className="text-slate-900 font-semibold truncate">设置中心</span>}
             {view === 'skill' && <span className="text-slate-900 font-semibold truncate">{activeSkill?.name ?? '技能模板'}</span>}
             {view === 'chat' && activeThread && (
               <>
-                <span className="text-slate-800 font-medium truncate max-w-[160px] lg:max-w-[240px]">
+                <span className="text-slate-800 font-semibold truncate max-w-[160px] lg:max-w-[240px]">
                   {activeThread.title || '新对话'}
                 </span>
                 {(status === 'running' || activeThread.files.length > 0) && <StatusBadge status={status} />}
@@ -269,7 +274,7 @@ export default function TopBar({
 
         <button
           onClick={() => setOpen(true)}
-          className="hidden sm:flex w-[220px] md:w-[300px] lg:w-[340px] shrink-0 h-7 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200/70 border border-slate-200/70 items-center justify-center gap-1.5 text-[11px] text-slate-500 transition"
+          className="hidden sm:flex w-[220px] md:w-[300px] lg:w-[340px] shrink-0 h-7 px-2.5 rounded-lg bg-[#F7F8FA] hover:bg-white border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)] items-center justify-center gap-1.5 text-[11px] text-slate-500 transition"
         >
           <Search size={11} className="shrink-0" />
           <KbdK />
@@ -345,10 +350,13 @@ export default function TopBar({
         </div>
       </div>
 
-      {toast && <div className="absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs px-3 py-2 rounded-lg shadow-lg fade-up">{toast}</div>}
+      {toast && typeof document !== 'undefined' && createPortal(
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[120] bg-slate-900 text-white text-xs px-3 py-2 rounded-lg shadow-lg fade-up">{toast}</div>,
+        document.body,
+      )}
 
-      {open && (
-        <div className="fixed inset-0 z-50 bg-slate-900/20 flex items-start justify-center pt-16 sm:pt-24 px-3" onMouseDown={() => setOpen(false)}>
+      {open && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[100] bg-slate-900/20 backdrop-blur-[1px] flex items-start justify-center pt-16 sm:pt-24 px-3" onMouseDown={() => setOpen(false)}>
           <div className="w-[min(94vw,580px)] bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden fade-up" onMouseDown={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 px-4 h-12 border-b border-slate-100">
               <Command size={15} className="text-slate-400" />
@@ -409,7 +417,8 @@ export default function TopBar({
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </header>
   )

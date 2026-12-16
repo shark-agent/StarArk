@@ -159,7 +159,7 @@ export default function ChangesInspector({
         className="hidden lg:block absolute inset-y-0 -left-1 w-2 cursor-col-resize z-30 hover:bg-blue-500/30 transition-colors"
       />
       <div className="h-10 shrink-0 px-3 border-b border-slate-100 flex items-center justify-between gap-2">
-        <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11.5px]">
+        <div className="inline-flex items-center rounded-lg border border-slate-200/80 bg-slate-100/90 p-0.5 text-[11.5px]">
           <button
             type="button"
             onClick={() => onChangeTab('files')}
