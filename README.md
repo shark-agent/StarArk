@@ -1,6 +1,12 @@
 # StarArk · Next-Gen Agent Workbench
 
+**简体中文** | [English](README.en.md)
+
 面向开发者的**跨平台自然语言自主编码工作台**（Web + Tauri 2 桌面端）。以多轮自然语言对话为核心，结合自主工具循环、文件 Diff 按需审查、Git Worktree 并发隔离、上下文自动压缩、断点续跑与本地持久化状态，覆盖从需求对齐、源码定位、补丁生成到实证校验的完整研发闭环。
+
+## 界面预览
+
+![StarArk Workbench 界面预览](docs/starark-preview.gif)
 
 ---
 
