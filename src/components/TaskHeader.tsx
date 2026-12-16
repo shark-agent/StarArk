@@ -3,6 +3,7 @@ import type { Task } from '../types/agent'
 import type { TaskStatus } from './StatusBadge'
 
 const tag: Record<TaskStatus, { label: string; cls: string }> = {
+  idle: { label: '新会话', cls: 'border-slate-200 bg-slate-100 text-slate-600' },
   running: { label: '跑测中', cls: 'border-blue-200 bg-blue-50 text-blue-700' },
   pending: { label: '待确认应用', cls: 'border-amber-300 bg-amber-50 text-amber-700' },
   done: { label: '已执行生效', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700' },

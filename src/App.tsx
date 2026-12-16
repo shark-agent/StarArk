@@ -2009,8 +2009,10 @@ export default function App() {
         ? 'done'
         : activeThread.files.length > 0
           ? 'pending'
-          : 'done'
-    : 'done'
+          : activeThread.messages.length === 0
+            ? 'idle'
+            : 'done'
+    : 'idle'
 
   const codingRoute = settings.routes.coding
   const codingProv = settings.providers.find((p) => p.id === codingRoute.providerId && p.enabled)

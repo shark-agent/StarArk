@@ -187,9 +187,9 @@ export default function ThreadSidebar({
                 {t.repoName}
               </span>
             )}
-            {(t.worktreeIsolated || t.worktreePath) && (
-              <span className="text-[9px] font-mono px-1 rounded bg-blue-50 text-blue-700 border border-blue-200 shrink-0 group-hover:hidden">
-                WT
+            {t.worktreeIsolated === false && !t.worktreePath && (
+              <span className="text-[9px] font-mono px-1 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0 group-hover:hidden">
+                直写
               </span>
             )}
             {t.files.length > 0 && (
@@ -288,14 +288,15 @@ export default function ThreadSidebar({
     )
   }
 
+  const normPath = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
   const useGrouped = groupByRepo && filter !== 'archived' && repos.length >= 1
   const pinnedThreads = filter !== 'archived' ? visibleThreads.filter((t) => Boolean(t.pinned)) : []
   const unpinnedThreads = useGrouped ? visibleThreads.filter((t) => !t.pinned) : visibleThreads
   const repoGroups = repos.map((r) => ({
     repo: r,
-    items: unpinnedThreads.filter((t) => t.repoPath === r.path),
+    items: unpinnedThreads.filter((t) => normPath(t.repoPath) === normPath(r.path)),
   }))
-  const unmatchedThreads = unpinnedThreads.filter((t) => !repos.some((r) => r.path === t.repoPath))
+  const unmatchedThreads = unpinnedThreads.filter((t) => !repos.some((r) => normPath(r.path) === normPath(t.repoPath)))
 
   const toggleRepoCollapse = (repoId: string) => {
     setCollapsedRepos((prev) => ({ ...prev, [repoId]: !prev[repoId] }))
@@ -441,7 +442,7 @@ export default function ThreadSidebar({
                 const isRenamingRepo = renamingRepoId === repo.id
                 return (
                   <div key={repo.id} className="space-y-0.5">
-                    <div className="group/repo flex items-center justify-between gap-1 px-1 py-0.5 rounded hover:bg-slate-200/50 text-[11px] font-semibold text-slate-600">
+                    <div className="group/repo flex items-center justify-between gap-1 px-1 py-0.5 rounded hover:bg-slate-200/50 text-[12px] font-semibold text-slate-600">
                       {isRenamingRepo ? (
                         <input
                           autoFocus
@@ -470,10 +471,10 @@ export default function ThreadSidebar({
                             onClick={() => toggleRepoCollapse(repo.id)}
                             className="inline-flex items-center gap-1 min-w-0 flex-1 text-left"
                           >
-                            {isRepoCollapsed ? <ChevronRight size={11} className="text-slate-400 shrink-0" /> : <ChevronDown size={11} className="text-slate-400 shrink-0" />}
-                            <FolderGit2 size={11} className="text-slate-400 shrink-0" />
+                            {isRepoCollapsed ? <ChevronRight size={13} className="text-slate-400 shrink-0" /> : <ChevronDown size={13} className="text-slate-400 shrink-0" />}
+                            <FolderGit2 size={13} className="text-slate-400 shrink-0" />
                             <span className="truncate font-mono">{repo.name}</span>
-                            <span className="text-[10px] font-normal text-slate-400 shrink-0">({items.length})</span>
+                            <span className="text-[11px] font-normal text-slate-400 shrink-0">({items.length})</span>
                           </button>
                         </Tooltip>
                       )}
@@ -508,7 +509,7 @@ export default function ThreadSidebar({
                     {!isRepoCollapsed && (
                       items.length === 0 ? (
                         <div className="px-2 py-1.5 text-[10.5px] text-slate-400">
-                          点 + 为 {repo.name} 开新任务
+                          点项目右侧 + 为 {repo.name} 开新对话
                         </div>
                       ) : (
                         <div className="space-y-0.5 pl-1">{items.map((t) => renderThreadCard(t, true))}</div>

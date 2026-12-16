@@ -55,7 +55,7 @@ interface Props {
   onOpenGlobalSearch?: () => void
 }
 
-type WinAction = 'close' | 'minimize' | 'toggleMaximize'
+type WinAction = 'close' | 'minimize' | 'toggleMaximize' | 'startDragging'
 const isTauriEnv = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 const isMacOs = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent)
 
@@ -63,6 +63,20 @@ async function winCtl(a: WinAction) {
   if (!isTauriEnv) return
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   void getCurrentWindow()[a]()
+}
+
+function handleTopBarMouseDown(e: React.MouseEvent<HTMLElement>) {
+  if (!isTauriEnv || e.button !== 0 || e.detail > 1) return
+  const target = e.target as HTMLElement | null
+  if (target?.closest('button, input, a, select, [role="button"]')) return
+  void winCtl('startDragging')
+}
+
+function handleTopBarDoubleClick(e: React.MouseEvent<HTMLElement>) {
+  if (!isTauriEnv) return
+  const target = e.target as HTMLElement | null
+  if (target?.closest('button, input, a, select, [role="button"]')) return
+  void winCtl('toggleMaximize')
 }
 
 export default function TopBar({
@@ -197,8 +211,13 @@ export default function TopBar({
 
   return (
     <header className="shrink-0 bg-white border-b border-slate-200/80 relative z-30">
-      <div data-tauri-drag-region className="h-11 flex items-center px-3 sm:px-4 gap-2 relative select-none">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+      <div
+        data-tauri-drag-region
+        onMouseDown={handleTopBarMouseDown}
+        onDoubleClick={handleTopBarDoubleClick}
+        className="h-11 flex items-center px-3 sm:px-4 gap-2 relative select-none"
+      >
+        <div data-tauri-drag-region className="flex items-center gap-2 min-w-0 flex-1">
           {isTauriEnv && isMacOs && (
             <div className="flex gap-1.5 shrink-0 mr-0.5">
               <button aria-label="关闭" onClick={() => winCtl('close')} className="w-2.5 h-2.5 rounded-full bg-[#FF5F57] border border-[#E0443E]" />
@@ -257,7 +276,7 @@ export default function TopBar({
           <span className="truncate">搜索对话、项目或指令...</span>
         </button>
 
-        <div className="flex items-center justify-end gap-2 flex-1 min-w-0 shrink-0">
+        <div data-tauri-drag-region className="flex items-center justify-end gap-2 flex-1 min-w-0 shrink-0">
           <button
             onClick={() => setOpen(true)}
             aria-label="全局搜索"

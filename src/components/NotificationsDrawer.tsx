@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertCircle, ArrowRight, CheckCircle2, Download, Info, Sparkles, X } from 'lucide-react'
 import type { AuditLog, NotificationItem } from '../types/agent'
 import { downloadAuditReport } from '../utils/auditReport'
@@ -16,6 +16,18 @@ interface Props {
 export default function NotificationsDrawer({ open, onClose, notifications, onMarkAllRead, onJumpTask, onFixFromAlert, globalAudit }: Props) {
   const [tab, setTab] = useState<'notify' | 'audit'>('notify')
   const [exported, setExported] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
 
   if (!open) return null
 

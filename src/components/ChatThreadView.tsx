@@ -304,7 +304,7 @@ function EvidenceBlock({ evidence }: { evidence: EvidenceRecord[] }) {
       </div>
       {expanded && last.snippet && (
         <pre className="mt-2 rounded-lg bg-slate-900 text-slate-100 p-2.5 text-[11px] font-mono overflow-x-auto max-h-40 whitespace-pre-wrap">
-          {last.snippet}
+          {last.snippet.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '')}
         </pre>
       )}
     </div>
@@ -778,7 +778,7 @@ export default function ChatThreadView({
             </div>
           </div>
         ) : thread.messages.length === 0 ? (
-          <div className="max-w-[680px] mx-auto pt-8 space-y-6 fade-up">
+          <div className="max-w-[680px] min-h-full mx-auto flex flex-col justify-center py-6 space-y-6 fade-up">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 bg-[#FBFBFC] text-[11px] text-slate-600">
                 <Sparkles size={12} className="text-blue-600" />
@@ -915,6 +915,13 @@ export default function ChatThreadView({
                       <FileDiff size={12} className="text-blue-600 shrink-0" />
                       <span>Changed ({m.editedFiles.length})：</span>
                       <span className="font-mono text-[11px] text-slate-600">{m.editedFiles.join(', ')}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                          thread.applied ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        }`}
+                      >
+                        {thread.applied ? '已写入工作区' : '待审阅'}
+                      </span>
                       <button
                         type="button"
                         onClick={onOpenReview ?? onToggleInspector}
@@ -1455,7 +1462,13 @@ export default function ChatThreadView({
                   </span>
                 )}
                 {(thread.worktreeIsolated || thread.worktreePath) && onToggleWorktreeIsolated && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] text-blue-700">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${
+                      thread.messages.length === 0 && !thread.worktreePath
+                        ? 'bg-slate-100 border-slate-200 text-slate-600'
+                        : 'bg-blue-50 border-blue-200 text-blue-700'
+                    }`}
+                  >
                     <Shield size={10} /> Worktree 隔离
                     <button type="button" onClick={onToggleWorktreeIsolated} className="hover:text-rose-600"><X size={10} /></button>
                   </span>

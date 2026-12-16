@@ -243,7 +243,15 @@ export default function ChangesInspector({
       ) : activeTab === 'git' ? (
         <GitTab repoPath={thread.repoPath} worktreePath={thread.worktreePath} settings={settings} onNotice={onNotice} />
       ) : activeTab === 'browser' ? (
-        <BrowserTab />
+        <BrowserTab
+          repoPath={thread.repoPath}
+          onOpenFileInTree={(file) => {
+            onChangeTab('files')
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('starark:open-file', { detail: { file } }))
+            }, 40)
+          }}
+        />
       ) : (
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {thread.files.length === 0 ? (

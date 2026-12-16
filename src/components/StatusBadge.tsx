@@ -1,7 +1,8 @@
 // 状态胶囊组件，用于展示任务的当前状态。
-export type TaskStatus = 'running' | 'pending' | 'done'
+export type TaskStatus = 'idle' | 'running' | 'pending' | 'done'
 
 const map: Record<TaskStatus, { label: string; cls: string; dot: string }> = {
+  idle: { label: '新会话', cls: 'bg-slate-100 text-slate-600 border-slate-200', dot: 'bg-slate-400' },
   running: { label: '运行中 (Active)', cls: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-600 breathe' },
   pending: { label: '待确认', cls: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
   done: { label: '已完成', cls: 'bg-emerald-50 text-emerald-700 border-emerald-100', dot: 'bg-emerald-500' },

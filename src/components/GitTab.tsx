@@ -400,7 +400,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
         )}
         </div>
 
-        {(selectedDiffTitle || loadingDiff) && (
+        {(selectedDiffTitle || loadingDiff) ? (
           <div className="shrink-0 max-h-[46%] flex flex-col border-t border-slate-200 bg-[#FBFBFC]">
             <div className="shrink-0 px-3 py-1.5 border-b border-slate-100 flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
               <span className="truncate font-mono">{selectedDiffTitle}</span>
@@ -420,7 +420,12 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
               <DiffLines diff={selectedDiff} />
             </div>
           </div>
-        )}
+        ) : subTab === 'status' && totalDirty > 0 ? (
+          <div className="shrink-0 px-4 py-6 border-t border-slate-100 bg-[#FBFBFC] text-center space-y-1">
+            <div className="text-[12px] font-medium text-slate-600">点击上方任意变更文件查看工作区 Diff</div>
+            <div className="text-[11px] text-slate-400">支持单文件暂存（+）/ 取消暂存（-）与提交说明生成</div>
+          </div>
+        ) : null}
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, CheckCircle2, Loader2, Play, Power, SendHorizontal, ShieldCheck, Terminal, Trash2 } from 'lucide-react'
-import type { AgentKindId, SecurityLevel, Skill } from '../types/agent'
+import type { SecurityLevel, Skill } from '../types/agent'
 import { Switch } from './ui/Controls'
 
 interface Props {
@@ -19,11 +19,11 @@ interface Props {
 const tabs = ['模板配置与红线', '真实复用记录'] as const
 type Tab = (typeof tabs)[number]
 
-const agentOptions: { id: AgentKindId; label: string }[] = [
-  { id: 'feature', label: '新需求开发' },
-  { id: 'ci', label: 'Bug 修复与 CI' },
+const workflowFocusOptions: { id: Skill['agentId']; label: string }[] = [
+  { id: 'feature', label: '功能开发' },
+  { id: 'ci', label: '缺陷与构建' },
   { id: 'pr', label: '代码审查' },
-  { id: 'deps', label: '重构与依赖' },
+  { id: 'deps', label: '重构整理' },
 ]
 
 export default function SkillView({
@@ -148,9 +148,9 @@ export default function SkillView({
               {tab === '模板配置与红线' && (
                 <div className="space-y-4">
                   <div>
-                    <div className="text-[11px] font-medium text-slate-500 mb-1.5">默认关联常驻代理（点击「使用此技能发起任务」将自动切至此代理）</div>
+                    <div className="text-[11px] font-medium text-slate-500 mb-1.5">任务侧重类型（套用后将作为上下文偏好注入对话）</div>
                     <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5 flex-wrap">
-                      {agentOptions.map((ag) => (
+                      {workflowFocusOptions.map((ag) => (
                         <button
                           key={ag.id}
                           type="button"
@@ -216,8 +216,8 @@ export default function SkillView({
                       <Switch checked={skill.keepAssertions} onChange={(v) => onUpdate(skill.id, { keepAssertions: v })} label="严禁放宽断言" />
                     </div>
                     <div className="flex items-center justify-between rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2">
-                      <span className="text-xs text-slate-700">套用此技能时默认开启「双模型互搏」审查</span>
-                      <Switch checked={Boolean(skill.debate)} onChange={(v) => onUpdate(skill.id, { debate: v })} label="默认开启双模型互搏" />
+                      <span className="text-xs text-slate-700">套用此技能时默认开启「先对齐再动手」协作确认</span>
+                      <Switch checked={Boolean(skill.debate)} onChange={(v) => onUpdate(skill.id, { debate: v })} label="默认开启先对齐再动手" />
                     </div>
                   </div>
                 </div>
@@ -227,7 +227,7 @@ export default function SkillView({
                 <div className="space-y-2">
                   {skill.runs.length === 0 ? (
                     <div className="rounded-lg border border-dashed border-slate-200 bg-[#FBFBFC] px-4 py-6 text-center text-xs text-slate-500">
-                      尚未通过此技能发起过任务，点击下方「使用此技能发起任务」即可真实套用并留档。
+                      尚未通过此技能发起过任务，点击下方「在对话中套用此技能」即可真实套用并留档。
                     </div>
                   ) : (
                     skill.runs.map((r) => (

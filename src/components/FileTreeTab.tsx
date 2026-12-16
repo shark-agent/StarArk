@@ -293,10 +293,10 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
             data-dir-path={node.path}
             onClick={() => setExpandedDirs((p) => ({ ...p, [node.path]: !isOpen }))}
             style={{ paddingLeft: `${8 + depth * 12}px` }}
-            className="w-full py-1 pr-2 flex items-center gap-1.5 text-[11.5px] text-slate-700 hover:bg-slate-100 rounded text-left"
+            className="w-full h-6 py-0.5 pr-2 flex items-center gap-1.5 text-[12.5px] leading-none text-slate-700 hover:bg-slate-100 rounded text-left"
           >
-            {isOpen ? <ChevronDown size={11} className="text-slate-400 shrink-0" /> : <ChevronRight size={11} className="text-slate-400 shrink-0" />}
-            {isOpen ? <FolderOpen size={12} className="text-amber-500 shrink-0" /> : <Folder size={12} className="text-amber-500 shrink-0" />}
+            {isOpen ? <ChevronDown size={13} className="text-slate-400 shrink-0" /> : <ChevronRight size={13} className="text-slate-400 shrink-0" />}
+            {isOpen ? <FolderOpen size={14} className="text-amber-500 shrink-0" /> : <Folder size={14} className="text-amber-500 shrink-0" />}
             <span className="font-mono truncate">{node.name}</span>
           </button>
           {isOpen && node.children.map((ch) => renderNode(ch, depth + 1))}
@@ -312,11 +312,11 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
         data-file-path={node.path}
         onClick={() => void openFile(node.path)}
         style={{ paddingLeft: `${20 + depth * 12}px` }}
-        className={`w-full py-1 pr-2 flex items-center gap-1.5 text-[11.5px] rounded text-left transition ${
+        className={`w-full h-6 py-0.5 pr-2 flex items-center gap-1.5 text-[12.5px] leading-none rounded text-left transition ${
           active ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-100'
         }`}
       >
-        <FileCode2 size={12} className="text-slate-400 shrink-0" />
+        <FileCode2 size={14} className="text-slate-400 shrink-0" />
         <span className="font-mono truncate">{node.name}</span>
       </button>
     )
@@ -463,11 +463,13 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
           </div>
 
           {/* File Action Toolbar */}
-          <div className="px-2.5 py-1.5 border-b border-slate-100 bg-[#FBFBFC] flex items-center justify-between gap-2">
-            <span className="text-[11px] font-mono text-slate-500 truncate min-w-0">{currentTab.file}</span>
+          <div className="px-2.5 py-1.5 border-b border-slate-100 bg-[#FBFBFC] flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-mono text-slate-600 truncate min-w-[72px] flex-1" title={currentTab.file}>
+              {currentTab.file}
+            </span>
             <div className="flex items-center gap-1 shrink-0">
               {saveNotice && (
-                <span className="text-[10.5px] text-emerald-600 inline-flex items-center gap-0.5 mr-1">
+                <span className="text-[10.5px] text-emerald-600 inline-flex items-center gap-0.5 mr-0.5">
                   <Check size={10} /> {saveNotice}
                 </span>
               )}
@@ -478,11 +480,12 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                     setFindOpen((v) => !v)
                     setTimeout(() => findInputRef.current?.focus(), 0)
                   }}
-                  className={`h-6 px-1.5 rounded border text-[10.5px] inline-flex items-center gap-0.5 ${
+                  aria-label="文件内查找与替换"
+                  className={`h-6 w-6 rounded border text-[10.5px] grid place-items-center ${
                     findOpen ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Search size={10} /> 查找
+                  <Search size={11} />
                 </button>
               </Tooltip>
               {onMentionFile && (
@@ -490,9 +493,10 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                   <button
                     type="button"
                     onClick={() => onMentionFile(currentTab.file)}
-                    className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10.5px] text-slate-600 hover:text-slate-900 inline-flex items-center gap-0.5"
+                    aria-label="引用该文件到对话输入框"
+                    className="h-6 w-6 rounded border border-slate-200 bg-white text-slate-600 hover:text-slate-900 grid place-items-center"
                   >
-                    <AtSign size={10} /> 引用
+                    <AtSign size={11} />
                   </button>
                 </Tooltip>
               )}
@@ -501,7 +505,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                   <button
                     type="button"
                     onClick={() => setMdPreview((v) => !v)}
-                    className={`h-6 px-1.5 rounded border text-[10.5px] inline-flex items-center gap-0.5 ${
+                    className={`h-6 px-1.5 rounded border text-[10.5px] inline-flex items-center gap-0.5 whitespace-nowrap ${
                       mdPreview ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -517,7 +521,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                       setEditing(false)
                       updateCurrentDraft(currentTab.content)
                     }}
-                    className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10.5px] text-slate-500"
+                    className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10.5px] text-slate-500 whitespace-nowrap"
                   >
                     取消
                   </button>
@@ -525,30 +529,33 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                     type="button"
                     disabled={saving}
                     onClick={() => void saveEdit()}
-                    className="h-6 px-2 rounded bg-slate-900 text-white text-[10.5px] inline-flex items-center gap-1"
+                    className="h-6 px-2 rounded bg-slate-900 text-white text-[10.5px] inline-flex items-center gap-1 whitespace-nowrap"
                   >
                     {saving ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}
                     保存
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMdPreview(false)
-                    setEditing(true)
-                  }}
-                  className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10.5px] text-slate-600 hover:text-slate-900 inline-flex items-center gap-0.5"
-                >
-                  <Pencil size={10} /> 编辑
-                </button>
+                <Tooltip content="编辑文件内容">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMdPreview(false)
+                      setEditing(true)
+                    }}
+                    className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10.5px] text-slate-600 hover:text-slate-900 inline-flex items-center gap-0.5 whitespace-nowrap"
+                  >
+                    <Pencil size={10} /> 编辑
+                  </button>
+                </Tooltip>
               )}
               {onOpenIde && (
                 <Tooltip content={`在 ${ideName} 中打开`}>
                   <button
                     type="button"
                     onClick={() => onOpenIde(currentTab.file, 1)}
-                    className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10.5px] text-slate-600 hover:text-slate-900 inline-flex items-center"
+                    aria-label={`在 ${ideName} 中打开`}
+                    className="h-6 w-6 rounded border border-slate-200 bg-white text-slate-600 hover:text-slate-900 grid place-items-center"
                   >
                     <Code2 size={11} />
                   </button>
@@ -654,6 +661,43 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
   )
 }
 
+function renderInlineMd(text: string): (string | JSX.Element)[] {
+  const parts: (string | JSX.Element)[] = []
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g
+  let last = 0
+  let match: RegExpExecArray | null
+  let idx = 0
+  while ((match = re.exec(text)) !== null) {
+    if (match.index > last) parts.push(text.slice(last, match.index))
+    const token = match[0]
+    if (token.startsWith('`') && token.endsWith('`')) {
+      parts.push(
+        <code key={`c-${idx++}`} className="px-1 py-0.5 rounded bg-slate-100 border border-slate-200/70 font-mono text-[11px] text-slate-800">
+          {token.slice(1, -1)}
+        </code>,
+      )
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      parts.push(<strong key={`b-${idx++}`} className="font-semibold text-slate-900">{token.slice(2, -2)}</strong>)
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      parts.push(<em key={`i-${idx++}`} className="italic">{token.slice(1, -1)}</em>)
+    } else if (token.startsWith('[')) {
+      const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
+      if (m) {
+        parts.push(
+          <a key={`a-${idx++}`} href={m[2]} target="_blank" rel="noreferrer" className="text-blue-600 underline hover:text-blue-800">
+            {m[1]}
+          </a>,
+        )
+      } else {
+        parts.push(token)
+      }
+    }
+    last = re.lastIndex
+  }
+  if (last < text.length) parts.push(text.slice(last))
+  return parts
+}
+
 function renderSimpleMarkdown(md: string) {
   const lines = md.split(/\r?\n/)
   const blocks: JSX.Element[] = []
@@ -676,19 +720,22 @@ function renderSimpleMarkdown(md: string) {
       continue
     }
     if (/^###\s+/.test(line)) {
-      blocks.push(<h3 key={`h3-${i}`} className="text-[13.5px] font-semibold text-slate-900 pt-1">{line.replace(/^###\s+/, '')}</h3>)
+      blocks.push(<h3 key={`h3-${i}`} className="text-[13.5px] font-semibold text-slate-900 pt-1">{renderInlineMd(line.replace(/^###\s+/, ''))}</h3>)
     } else if (/^##\s+/.test(line)) {
-      blocks.push(<h2 key={`h2-${i}`} className="text-[15px] font-semibold text-slate-900 border-b border-slate-100 pb-1 pt-2">{line.replace(/^##\s+/, '')}</h2>)
+      blocks.push(<h2 key={`h2-${i}`} className="text-[15px] font-semibold text-slate-900 border-b border-slate-100 pb-1 pt-2">{renderInlineMd(line.replace(/^##\s+/, ''))}</h2>)
     } else if (/^#\s+/.test(line)) {
-      blocks.push(<h1 key={`h1-${i}`} className="text-[17px] font-bold text-slate-950 border-b border-slate-200 pb-1.5">{line.replace(/^#\s+/, '')}</h1>)
+      blocks.push(<h1 key={`h1-${i}`} className="text-[17px] font-bold text-slate-950 border-b border-slate-200 pb-1.5">{renderInlineMd(line.replace(/^#\s+/, ''))}</h1>)
     } else if (/^>\s?/.test(line)) {
-      blocks.push(<blockquote key={`bq-${i}`} className="border-l-2 border-slate-300 pl-3 text-slate-600 italic">{line.replace(/^>\s?/, '')}</blockquote>)
+      blocks.push(<blockquote key={`bq-${i}`} className="border-l-2 border-slate-300 pl-3 text-slate-600 italic">{renderInlineMd(line.replace(/^>\s?/, ''))}</blockquote>)
     } else if (/^[-*+]\s+/.test(line.trim())) {
-      blocks.push(<div key={`li-${i}`} className="flex gap-2 pl-1"><span className="text-slate-400">•</span><span>{line.trim().replace(/^[-*+]\s+/, '')}</span></div>)
+      blocks.push(<div key={`li-${i}`} className="flex gap-2 pl-1"><span className="text-slate-400">•</span><span>{renderInlineMd(line.trim().replace(/^[-*+]\s+/, ''))}</span></div>)
+    } else if (/^\d+\.\s+/.test(line.trim())) {
+      const m = /^(\d+\.)\s+(.*)$/.exec(line.trim())
+      if (m) blocks.push(<div key={`ol-${i}`} className="flex gap-2 pl-1"><span className="text-slate-400 font-mono text-[11.5px]">{m[1]}</span><span>{renderInlineMd(m[2])}</span></div>)
     } else if (/^---+$/.test(line.trim())) {
       blocks.push(<hr key={`hr-${i}`} className="border-slate-200 my-2" />)
     } else if (line.trim()) {
-      blocks.push(<p key={`p-${i}`} className="text-slate-700">{line}</p>)
+      blocks.push(<p key={`p-${i}`} className="text-slate-700">{renderInlineMd(line)}</p>)
     }
     i += 1
   }
