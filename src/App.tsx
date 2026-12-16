@@ -91,6 +91,7 @@ import ShareThreadModal from './components/ShareThreadModal'
 import { AboutModal } from './components/AboutModal'
 import { ShortcutsModal } from './components/ShortcutsModal'
 import { GlobalSearchModal } from './components/GlobalSearchModal'
+import { I18nProvider, translate, type I18nKey } from './i18n'
 
 const openReviewInspectorDefault = false
 
@@ -177,6 +178,7 @@ export default function App() {
   const [mergingConflict, setMergingConflict] = useState(false)
   const [prefillSkillId, setPrefillSkillId] = useState('')
   const [ideNotice, setIdeNotice] = useState<{ ok: boolean; msg: string } | null>(null)
+  const tr = useCallback((k: I18nKey, vars?: Record<string, string | number>) => translate(settings.locale, k, vars), [settings.locale])
   const [aboutOpen, setAboutOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false)
@@ -610,7 +612,7 @@ export default function App() {
     setThreads((prev) => [forked, ...prev])
     setActiveThreadId(forked.id)
     setView('chat')
-    setIdeNotice({ ok: true, msg: '已从该消息节点分叉出新对话' })
+    setIdeNotice({ ok: true, msg: tr('app.noticeForked') })
     window.setTimeout(() => setIdeNotice(null), 2400)
   }
 
@@ -659,7 +661,7 @@ export default function App() {
       }
       return next
     })
-    setIdeNotice({ ok: true, msg: archived ? '对话已归档（可在左侧「归档」标签查看）' : '已还原至对话列表' })
+    setIdeNotice({ ok: true, msg: archived ? tr('app.noticeArchived') : tr('app.noticeUnarchived') })
     window.setTimeout(() => setIdeNotice(null), 2600)
   }
 
@@ -680,7 +682,7 @@ export default function App() {
     if (!target) return
     setRepos((prev) => prev.map((r) => (r.id === repoId ? { ...r, name: clean } : r)))
     setThreads((prev) => prev.map((t) => (t.repoPath === target.path ? { ...t, repoName: clean } : t)))
-    setIdeNotice({ ok: true, msg: `已将项目显示名称更新为「${clean}」` })
+    setIdeNotice({ ok: true, msg: tr('app.noticeRenamedRepo', { name: clean }) })
     window.setTimeout(() => setIdeNotice(null), 2200)
   }
 
@@ -801,7 +803,7 @@ export default function App() {
                   {
                     id: uid(),
                     role: 'assistant',
-                    content: '本轮执行已手动停止。你可以补充指令继续对话。',
+                    content: tr('app.noticeManualStop'),
                     time: now(),
                     traces: res.traces,
                   },
@@ -1194,7 +1196,7 @@ export default function App() {
     patchThread(threadId, (t) => ({ ...t, messages: res.messages }))
     setIdeNotice({
       ok: true,
-      msg: res.savedTokens > 0 ? `已精简早期历史上下文，释放约 ${formatTokenCount(res.savedTokens)} tokens` : '当前历史上下文已经很精简',
+      msg: res.savedTokens > 0 ? tr('app.noticeCompacted', { tokens: formatTokenCount(res.savedTokens) }) : tr('app.noticeAlreadyCompact'),
     })
     window.setTimeout(() => setIdeNotice(null), 2600)
   }
@@ -1640,19 +1642,19 @@ export default function App() {
             specialItems.push(
               {
                 id: 'pkg-install',
-                label: '安装依赖 (npm install)',
+                label: tr('app.ctxPkgInstall'),
                 icon: <Play size={13} />,
                 onSelect: () => void execContextCmd('npm install', 'npm install'),
               },
               {
                 id: 'pkg-build',
-                label: '运行构建 (npm run build)',
+                label: tr('app.ctxPkgBuild'),
                 icon: <Play size={13} />,
                 onSelect: () => void execContextCmd('npm run build', 'npm run build'),
               },
               {
                 id: 'pkg-tsc',
-                label: '类型检查 (tsc --noEmit)',
+                label: tr('app.ctxPkgTsc'),
                 icon: <Play size={13} />,
                 onSelect: () => void execContextCmd('tsc --noEmit', 'npx tsc --noEmit'),
                 dividerAfter: true,
@@ -1661,27 +1663,27 @@ export default function App() {
           } else if (/\.(test|spec)\.(ts|tsx|js|jsx|mjs)$/.test(lower)) {
             specialItems.push({
               id: 'run-test-file',
-              label: `运行测试 (${relPath.split('/').pop()})`,
+              label: tr('app.ctxRunTest', { name: relPath.split('/').pop() ?? relPath }),
               icon: <Play size={13} />,
-              onSelect: () => void execContextCmd('运行测试', `npx vitest run "${relPath}"`),
+              onSelect: () => void execContextCmd('Test', `npx vitest run "${relPath}"`),
               dividerAfter: true,
             })
           } else if (lower.endsWith('.py')) {
             specialItems.push({
               id: 'run-py-file',
-              label: '运行 Python 脚本',
+              label: tr('app.ctxRunPy'),
               icon: <Play size={13} />,
-              onSelect: () => void execContextCmd('Python 脚本', `python "${relPath}"`),
+              onSelect: () => void execContextCmd('Python', `python "${relPath}"`),
               dividerAfter: true,
             })
           } else if (lower.endsWith('.sh') || lower.endsWith('.ps1')) {
             specialItems.push({
               id: 'run-shell-file',
-              label: '运行脚本文件',
+              label: tr('app.ctxRunScript'),
               icon: <Play size={13} />,
               onSelect: () =>
                 void execContextCmd(
-                  '运行脚本',
+                  'Script',
                   lower.endsWith('.ps1') ? `powershell -ExecutionPolicy Bypass -File "${relPath}"` : `bash "${relPath}"`,
                 ),
               dividerAfter: true,
@@ -1689,7 +1691,7 @@ export default function App() {
           } else if (lower.endsWith('.md') || lower.endsWith('.mdx')) {
             specialItems.push({
               id: 'preview-md-file',
-              label: '预览 Markdown',
+              label: tr('app.ctxPreviewMd'),
               icon: <Eye size={13} />,
               onSelect: () => {
                 if (activeThread) {
@@ -1710,7 +1712,7 @@ export default function App() {
           items: [
             {
               id: 'mention-in-chat',
-              label: isDir ? '将目录添加到聊天 (@引用)' : '添加到聊天 (@引用)',
+              label: isDir ? tr('app.ctxMentionDir') : tr('app.ctxMentionFile'),
               icon: isDir ? <FolderOpen size={13} /> : <FileCode2 size={13} />,
               onSelect: () => {
                 setMentionSeed({ id: Date.now(), file: relPath })
@@ -1721,19 +1723,19 @@ export default function App() {
             ...specialItems,
             {
               id: 'open-in-ide',
-              label: `在 ${settings.ide} 中打开`,
+              label: tr('app.ctxOpenIde', { ide: settings.ide }),
               icon: <ExternalLink size={13} />,
               onSelect: () => void handleOpenIde(baseRepoPath, relPath, 1),
             },
             {
               id: 'copy-rel-path',
-              label: '复制相对路径',
+              label: tr('app.ctxCopyRel'),
               icon: <Copy size={13} />,
               onSelect: () => void copyTextToClipboard(relPath),
             },
             {
               id: 'copy-abs-path',
-              label: '复制绝对路径',
+              label: tr('app.ctxCopyAbs'),
               icon: <Copy size={13} />,
               onSelect: () => void copyTextToClipboard(absPath),
             },
@@ -1754,38 +1756,38 @@ export default function App() {
           items: [
             {
               id: 'open',
-              label: '打开此对话',
+              label: tr('app.ctxOpenThread'),
               icon: <MessageSquarePlus size={13} />,
               onSelect: () => selectThread(th.id),
             },
             {
               id: 'pin',
-              label: th.pinned ? '取消置顶' : '置顶对话',
+              label: th.pinned ? tr('app.ctxUnpin') : tr('app.ctxPin'),
               icon: th.pinned ? <PinOff size={13} /> : <Pin size={13} />,
               onSelect: () => togglePinThread(th.id),
             },
             {
               id: 'rename',
-              label: '重命名对话',
+              label: tr('app.ctxRename'),
               icon: <Pencil size={13} />,
-              onSelect: () => setRenameModal({ id: th.id, title: th.title || '新对话' }),
+              onSelect: () => setRenameModal({ id: th.id, title: th.title || tr('sidebar.newThreadTitle') }),
             },
             {
               id: 'share',
-              label: '分享 / 导出对话',
+              label: tr('app.ctxShare'),
               icon: <Share2 size={13} />,
               onSelect: () => setShareThreadId(th.id),
               dividerAfter: true,
             },
             {
               id: 'archive',
-              label: th.archived ? '还原到列表' : '归档对话',
+              label: th.archived ? tr('app.ctxUnarchive') : tr('app.ctxArchive'),
               icon: th.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />,
               onSelect: () => archiveThread(th.id, !th.archived),
             },
             {
               id: 'delete',
-              label: '删除对话',
+              label: tr('app.ctxDelete'),
               icon: <Trash2 size={13} />,
               danger: true,
               onSelect: () => deleteThread(th.id),
@@ -1807,7 +1809,7 @@ export default function App() {
           items: [
             {
               id: 'cut',
-              label: '剪切',
+              label: tr('app.ctxCut'),
               icon: <Scissors size={13} />,
               disabled: !hasSel || !canEdit,
               onSelect: () => {
@@ -1818,14 +1820,14 @@ export default function App() {
             },
             {
               id: 'copy',
-              label: '复制',
+              label: tr('app.ctxCopy'),
               icon: <Copy size={13} />,
               disabled: !hasSel,
               onSelect: () => void copyTextToClipboard(selected),
             },
             {
               id: 'paste',
-              label: '粘贴',
+              label: tr('app.ctxPaste'),
               icon: <Quote size={13} />,
               disabled: !canEdit,
               onSelect: () => {
@@ -1840,7 +1842,7 @@ export default function App() {
             },
             {
               id: 'select-all',
-              label: '全选',
+              label: tr('app.ctxSelectAll'),
               shortcut: formatShortcutLabel('Mod+A'),
               onSelect: () => {
                 target.focus()
@@ -1860,13 +1862,13 @@ export default function App() {
           items: [
             {
               id: 'copy-sel',
-              label: '复制选中内容',
+              label: tr('app.ctxCopySel'),
               icon: <Copy size={13} />,
               onSelect: () => void copyTextToClipboard(selText),
             },
             {
               id: 'quote-sel',
-              label: '引用到当前对话输入框',
+              label: tr('app.ctxQuoteSel'),
               icon: <Quote size={13} />,
               onSelect: () => {
                 setView('chat')
@@ -1876,7 +1878,7 @@ export default function App() {
             },
             {
               id: 'new-thread',
-              label: '新建自然语言对话',
+              label: tr('app.ctxNewChat'),
               icon: <MessageSquarePlus size={13} />,
               onSelect: createNewThread,
             },
@@ -1893,14 +1895,14 @@ export default function App() {
         items: [
           {
             id: 'new',
-            label: '新建对话',
+            label: tr('app.ctxNewThread'),
             icon: <MessageSquarePlus size={13} />,
             shortcut: formatShortcutLabel('Mod+N'),
             onSelect: createNewThread,
           },
           {
             id: 'inspector',
-            label: inspectorOpen ? '收起变更审查台' : '展开变更审查台',
+            label: inspectorOpen ? tr('app.ctxCollapseReview') : tr('app.ctxExpandReview'),
             icon: <PanelRightOpen size={13} />,
             onSelect: toggleInspector,
           },
@@ -1908,7 +1910,7 @@ export default function App() {
             ? [
                 {
                   id: 'share-cur',
-                  label: '分享 / 导出当前对话',
+                  label: tr('app.ctxShareCur'),
                   icon: <Share2 size={13} />,
                   onSelect: () => setShareThreadId(curThread.id),
                 },
@@ -1916,7 +1918,7 @@ export default function App() {
             : []),
           {
             id: 'cmd',
-            label: '全局命令面板',
+            label: tr('app.ctxCmdPalette'),
             icon: <Command size={13} />,
             shortcut: formatShortcutLabel('Mod+K'),
             onSelect: () => setPaletteOpen(true),
@@ -1926,11 +1928,11 @@ export default function App() {
             ? [
                 {
                   id: 'copy-repo',
-                  label: `复制项目路径 (${curRepo.name})`,
+                  label: tr('app.ctxCopyRepoPath', { name: curRepo.name }),
                   icon: <Copy size={13} />,
                   onSelect: () => {
                     void copyTextToClipboard(curRepo.path)
-                    setIdeNotice({ ok: true, msg: `已复制项目路径：${curRepo.path}` })
+                    setIdeNotice({ ok: true, msg: tr('app.ctxCopiedRepoPath', { path: curRepo.path }) })
                     window.setTimeout(() => setIdeNotice(null), 2200)
                   },
                 },
@@ -1938,7 +1940,7 @@ export default function App() {
             : []),
           {
             id: 'settings',
-            label: '打开设置中心',
+            label: tr('app.ctxOpenSettings'),
             icon: <Settings size={13} />,
             onSelect: () => setView('settings'),
           },
@@ -2061,6 +2063,10 @@ export default function App() {
   const unreadCount = notifications.filter((n) => n.unread).length
 
   return (
+    <I18nProvider
+      locale={settings.locale ?? 'zh-CN'}
+      onChangeLocale={(locale) => setSettings((s) => ({ ...s, locale }))}
+    >
     <div className="h-full flex flex-col bg-white text-slate-800">
       <TopBar
         view={view}
@@ -2113,7 +2119,7 @@ export default function App() {
           <div className="flex items-start gap-2">
             <AlertTriangle size={14} className="text-amber-600 shrink-0 mt-0.5" />
             <div className="min-w-0 flex-1 break-words">{uiFault}</div>
-            <button type="button" onClick={() => setUiFault(null)} aria-label="忽略异常" className="text-amber-600 hover:text-amber-900">
+            <button type="button" onClick={() => setUiFault(null)} aria-label={tr('app.ignoreFaultAria')} className="text-amber-600 hover:text-amber-900">
               <X size={13} />
             </button>
           </div>
@@ -2132,7 +2138,7 @@ export default function App() {
                 }}
                 className="h-6 px-2.5 rounded-md bg-slate-900 text-white text-[11px] hover:bg-slate-700"
               >
-                让当前 Agent 排查修复
+                {tr('app.fixFaultBtn')}
               </button>
             </div>
           )}
@@ -2146,7 +2152,7 @@ export default function App() {
             onClick={() => setMobileSidebarOpen(false)}
           />
         )}
-        <ErrorBoundary name="左侧对话导航" runningCount={runningThreadIds.length} resetKey={activeThread?.id}>
+        <ErrorBoundary name={tr('app.paneSidebar')} runningCount={runningThreadIds.length} resetKey={activeThread?.id}>
           <ThreadSidebar
             view={view}
             threads={threads}
@@ -2200,7 +2206,7 @@ export default function App() {
                       setChatFindOpen(false)
                     }
                   }}
-                  placeholder="在当前对话中查找..."
+                  placeholder={tr('app.findInThreadPlaceholder')}
                   className="w-44 bg-transparent text-[12px] text-slate-800 placeholder:text-slate-400 outline-none"
                 />
                 <span className="text-[11px] tabular-nums text-slate-400 min-w-[36px] text-center">
@@ -2215,7 +2221,7 @@ export default function App() {
                   onClick={() => chatFindMatches.length > 0 && setChatFindIdx((i) => i - 1)}
                   disabled={chatFindMatches.length === 0}
                   className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-40"
-                  title="上一处"
+                  title={tr('app.prevMatch')}
                 >
                   <ChevronUp size={13} />
                 </button>
@@ -2224,7 +2230,7 @@ export default function App() {
                   onClick={() => chatFindMatches.length > 0 && setChatFindIdx((i) => i + 1)}
                   disabled={chatFindMatches.length === 0}
                   className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-40"
-                  title="下一处"
+                  title={tr('app.nextMatch')}
                 >
                   <ChevronDown size={13} />
                 </button>
@@ -2232,13 +2238,13 @@ export default function App() {
                   type="button"
                   onClick={() => setChatFindOpen(false)}
                   className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  title="关闭 (Esc)"
+                  title={tr('app.closeEsc')}
                 >
                   <X size={13} />
                 </button>
               </div>
             )}
-            <ErrorBoundary name="对话主画布" runningCount={runningThreadIds.length} resetKey={activeThread.id}>
+            <ErrorBoundary name={tr('app.paneChat')} runningCount={runningThreadIds.length} resetKey={activeThread.id}>
               <ChatThreadView
                 thread={activeThread}
                 repo={threadRepo}
@@ -2334,7 +2340,7 @@ export default function App() {
                     closeInspector()
                   }}
                 />
-                <ErrorBoundary name="变更审查台" runningCount={runningThreadIds.length} resetKey={activeThread.id}>
+                <ErrorBoundary name={tr('app.paneReview')} runningCount={runningThreadIds.length} resetKey={activeThread.id}>
                   <ChangesInspector
                     thread={activeThread}
                     settings={settings}
@@ -2371,7 +2377,7 @@ export default function App() {
 
           {view === 'skill' && activeSkill && (
             <div className="flex-1 flex min-w-0 min-h-0 rounded-2xl bg-white border border-slate-200/85 shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
-              <ErrorBoundary name="技能配置视图" runningCount={runningThreadIds.length} resetKey={activeSkill.id}>
+              <ErrorBoundary name={tr('app.paneSkill')} runningCount={runningThreadIds.length} resetKey={activeSkill.id}>
             <SkillView
               skill={activeSkill}
               securityLevel={settings.securityLevel}
@@ -2393,7 +2399,7 @@ export default function App() {
 
           {view === 'settings' && (
             <div className="flex-1 flex min-w-0 min-h-0 rounded-2xl bg-white border border-slate-200/85 shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
-              <ErrorBoundary name="设置中心" runningCount={runningThreadIds.length}>
+              <ErrorBoundary name={tr('app.paneSettings')} runningCount={runningThreadIds.length}>
             <SettingsView
               settings={settings}
               skills={skillList}
@@ -2451,7 +2457,7 @@ export default function App() {
       {renameModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/25 flex items-center justify-center p-4" onMouseDown={() => setRenameModal(null)}>
           <div className="w-[min(92vw,380px)] rounded-2xl border border-slate-200 bg-white shadow-2xl p-4 space-y-3 fade-up" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="text-sm font-semibold text-slate-900">重命名对话</div>
+            <div className="text-sm font-semibold text-slate-900">{tr('app.renameThreadTitle')}</div>
             <input
               autoFocus
               value={renameModal.title}
@@ -2468,7 +2474,7 @@ export default function App() {
             />
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setRenameModal(null)} className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-slate-600 hover:bg-slate-50">
-                取消
+                {tr('app.cancel')}
               </button>
               <button
                 type="button"
@@ -2478,7 +2484,7 @@ export default function App() {
                 }}
                 className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700"
               >
-                保存
+                {tr('app.save')}
               </button>
             </div>
           </div>
@@ -2516,5 +2522,6 @@ export default function App() {
         globalAudit={globalAudit}
       />
     </div>
+    </I18nProvider>
   )
 }

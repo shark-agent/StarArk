@@ -3,6 +3,7 @@ import { Check, Copy, Cpu, FolderGit2, Info, X } from 'lucide-react'
 import type { RepoItem, WorkbenchSettings } from '../types/agent'
 import { inspectLocalRepo } from '../utils/desktopApi'
 import { StarArkLogo } from './ui/StarArkLogo'
+import { useI18n } from '../i18n'
 
 interface Props {
   repos: RepoItem[]
@@ -15,11 +16,12 @@ interface Props {
 const APP_VERSION = '0.2.0'
 
 export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortcuts }: Props) {
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   const [toolchain, setToolchain] = useState<{ git: string; node: string; cargo: string }>({
-    git: '检测中…',
-    node: '检测中…',
-    cargo: '检测中…',
+    git: t('about.detecting'),
+    node: t('about.detecting'),
+    cargo: t('about.detecting'),
   })
 
   const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -29,13 +31,13 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
   useEffect(() => {
     const firstRepo = repos[0]?.path
     if (!firstRepo) {
-      setToolchain({ git: '未接入项目', node: '—', cargo: '—' })
+      setToolchain({ git: t('about.noRepo'), node: '—', cargo: '—' })
       return
     }
     void inspectLocalRepo(firstRepo).then((res) => {
       const pickTool = (prefix: string) => {
         const hit = (res.tools ?? []).find((t) => t.toLowerCase().startsWith(prefix))
-        return hit ? hit.slice(prefix.length).trim() : '未检测到'
+        return hit ? hit.slice(prefix.length).trim() : t('about.notDetected')
       }
       setToolchain({
         git: pickTool('git:'),
@@ -73,12 +75,12 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <div className="flex items-center gap-2">
             <Info size={15} className="text-slate-700" />
-            <h2 className="text-[13.5px] font-semibold text-slate-900">关于 StarArk</h2>
+            <h2 className="text-[13.5px] font-semibold text-slate-900">{t('about.title')}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭关于窗口"
+            aria-label={t('about.closeAria')}
             className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X size={14} />
@@ -96,7 +98,7 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
                 </span>
               </div>
               <div className="text-[11.5px] text-slate-500 mt-0.5">
-                {isTauri ? 'Tauri 跨平台桌面端' : '本地 Web 开发模式'} · {platform}
+                {isTauri ? t('about.tauriDesktop') : t('about.webDev')} · {platform}
               </div>
             </div>
           </div>
@@ -105,21 +107,21 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
             <div className="rounded-xl border border-slate-200/80 p-2.5">
               <div className="flex items-center gap-1 text-slate-400 mb-1">
                 <FolderGit2 size={12} />
-                <span>工作区概览</span>
+                <span>{t('about.workspaceOverview')}</span>
               </div>
-              <div className="text-slate-800 font-medium">{repos.length} 个项目 · {threadCount} 条对话</div>
+              <div className="text-slate-800 font-medium">{t('about.workspaceStats', { repos: repos.length, threads: threadCount })}</div>
             </div>
             <div className="rounded-xl border border-slate-200/80 p-2.5">
               <div className="flex items-center gap-1 text-slate-400 mb-1">
                 <Cpu size={12} />
-                <span>模型与安全</span>
+                <span>{t('about.modelAndSec')}</span>
               </div>
-              <div className="text-slate-800 font-medium">{enabledProviders.length} 家供应商 · {settings.securityLevel}</div>
+              <div className="text-slate-800 font-medium">{t('about.modelStats', { providers: enabledProviders.length, level: settings.securityLevel })}</div>
             </div>
           </div>
 
           <div className="rounded-xl border border-slate-200/80 p-3 space-y-1.5 text-[11.5px]">
-            <div className="font-semibold text-slate-700">本地工具链检测</div>
+            <div className="font-semibold text-slate-700">{t('about.toolchain')}</div>
             <div className="grid grid-cols-3 gap-2 font-mono text-[10.5px] text-slate-600">
               <div className="rounded bg-slate-50 px-2 py-1 truncate">git: {toolchain.git}</div>
               <div className="rounded bg-slate-50 px-2 py-1 truncate">node: {toolchain.node}</div>
@@ -136,7 +138,7 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
               }}
               className="text-[11.5px] text-slate-600 hover:text-slate-900 underline underline-offset-2"
             >
-              查看快捷键 (Ctrl+/)
+              {t('about.viewShortcuts')}
             </button>
             <button
               type="button"
@@ -144,7 +146,7 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#4268E8] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#3557D0] transition"
             >
               {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-              {copied ? '已复制诊断信息' : '复制诊断信息'}
+              {copied ? t('about.copiedDiag') : t('about.copyDiag')}
             </button>
           </div>
         </div>

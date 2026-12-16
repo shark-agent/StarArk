@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, Copy, Download, FileJson, Share2, X } from 'lucide-react'
 import type { AgentThread } from '../types/agent'
 import { copyTextToClipboard, downloadThreadJson, downloadThreadMarkdown, formatThreadAsMarkdown } from '../utils/threadShare'
+import { useI18n } from '../i18n'
 
 interface Props {
   thread: AgentThread
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export default function ShareThreadModal({ thread, onClose }: Props) {
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   const markdown = formatThreadAsMarkdown(thread)
 
@@ -33,16 +35,16 @@ export default function ShareThreadModal({ thread, onClose }: Props) {
           <div className="flex items-center gap-2 min-w-0">
             <Share2 size={16} className="text-blue-600 shrink-0" />
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-slate-900 truncate">分享与导出对话 · {thread.title || '新对话'}</div>
+              <div className="text-sm font-semibold text-slate-900 truncate">{t('share.title')} · {thread.title || t('sidebar.newThreadTitle')}</div>
               <div className="text-[11px] text-slate-500">
-                {thread.messages.length} 条消息 · {thread.files.length} 个变更文件
+                {t('share.stats', { msgs: thread.messages.length, files: thread.files.length })}
               </div>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭分享弹窗"
+            aria-label={t('share.closeAria')}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
           >
             <X size={16} />
@@ -50,7 +52,7 @@ export default function ShareThreadModal({ thread, onClose }: Props) {
         </div>
 
         <div className="p-4 flex-1 overflow-y-auto bg-[#FBFBFC]">
-          <div className="text-[11px] font-medium text-slate-500 mb-2">Markdown 分享摘要预览</div>
+          <div className="text-[11px] font-medium text-slate-500 mb-2">{t('share.preview')}</div>
           <pre className="rounded-xl border border-slate-200 bg-white p-3.5 text-[11.5px] font-mono text-slate-700 whitespace-pre-wrap break-words max-h-[46vh] overflow-y-auto leading-relaxed">
             {markdown}
           </pre>
@@ -62,14 +64,14 @@ export default function ShareThreadModal({ thread, onClose }: Props) {
             onClick={() => downloadThreadJson(thread)}
             className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
           >
-            <FileJson size={13} /> 导出 JSON
+            <FileJson size={13} /> {t('share.exportJson')}
           </button>
           <button
             type="button"
             onClick={() => downloadThreadMarkdown(thread)}
             className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
           >
-            <Download size={13} /> 下载 .md
+            <Download size={13} /> {t('share.downloadMd')}
           </button>
           <button
             type="button"
@@ -77,7 +79,7 @@ export default function ShareThreadModal({ thread, onClose }: Props) {
             className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1.5 transition"
           >
             {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-            <span>{copied ? '已复制到剪贴板' : '复制 Markdown 分享内容'}</span>
+            <span>{copied ? t('share.copied') : t('share.copyMd')}</span>
           </button>
         </div>
       </div>

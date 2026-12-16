@@ -32,6 +32,7 @@ import {
   type LiveStepHistoryItem,
 } from '../utils/desktopApi'
 import { Tooltip } from './ui/Tooltip'
+import { useI18n } from '../i18n'
 
 interface Props {
   initialUrl?: string
@@ -156,6 +157,7 @@ function SiteIcon({ url }: { url: string }) {
 }
 
 export default function BrowserTab({ initialUrl = 'https://github.com', repoPath = '', onOpenFileInTree: _onOpenFileInTree }: Props) {
+  const { t } = useI18n()
   const isTauriEnv = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
   const defaultUrl =
     getLatestLiveBrowserState()?.url ||
@@ -590,11 +592,13 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
               }`}
             >
               <SiteIcon url={tab.url} />
-              <span className="truncate flex-1 text-left">{tab.title || formatHostPath(tab.url)}</span>
+              <span className="truncate flex-1 text-left">
+                {!tab.url.trim() || tab.title === '新标签页' ? t('browser.newTab') : (tab.title || formatHostPath(tab.url))}
+              </span>
               {(tabs.length > 1 || Boolean(tab.url.trim())) && (
                 <button
                   type="button"
-                  aria-label="关闭标签页"
+                  aria-label={t('browser.closeTab')}
                   onClick={(e) => {
                     e.stopPropagation()
                     closeTab(tab.id)
@@ -609,10 +613,10 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
             </div>
           )
         })}
-        <Tooltip content="新建浏览器标签页" side="bottom">
+        <Tooltip content={t('browser.newTabBtn')} side="bottom">
           <button
             type="button"
-            aria-label="新建浏览器标签页"
+            aria-label={t('browser.newTabBtn')}
             onClick={() => openNewTab()}
             className="w-6 h-6 mb-0.5 rounded-full grid place-items-center text-slate-500 hover:bg-white hover:text-slate-900 shrink-0 transition-colors"
           >
@@ -623,21 +627,21 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
       <div className="shrink-0 px-2.5 py-2 bg-white flex items-center gap-1 relative z-30">
         {canEmbedNative && (
           <div className="flex items-center gap-0.5 shrink-0">
-            <Tooltip content="后退" side="top">
+            <Tooltip content={t('browser.back')} side="top">
               <button
                 type="button"
                 onClick={() => void controlEmbeddedBrowser('back', currentTabId)}
-                aria-label="后退"
+                aria-label={t('browser.back')}
                 className="h-7 w-7 rounded-full border border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900 grid place-items-center shrink-0 transition-colors"
               >
                 <ArrowLeft size={13} />
               </button>
             </Tooltip>
-            <Tooltip content="前进" side="top">
+            <Tooltip content={t('browser.forward')} side="top">
               <button
                 type="button"
                 onClick={() => void controlEmbeddedBrowser('forward', currentTabId)}
-                aria-label="前进"
+                aria-label={t('browser.forward')}
                 className="h-7 w-7 rounded-full border border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900 grid place-items-center shrink-0 transition-colors"
               >
                 <ArrowRight size={13} />
@@ -665,7 +669,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                   navigate(urlInput)
                 }
               }}
-              placeholder="输入 URL 并回车访问..."
+              placeholder={t('browser.urlPlaceholder')}
               className="flex-1 min-w-0 bg-transparent text-[11.5px] font-mono text-slate-700 placeholder:text-slate-400 outline-none"
             />
             {urlInput && (
@@ -675,7 +679,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                   setUrlInput('')
                   inputRef.current?.focus()
                 }}
-                aria-label="清空输入"
+                aria-label={t('browser.clearUrl')}
                 className="w-5 h-5 rounded-full grid place-items-center shrink-0 bg-slate-200/75 text-slate-600 hover:text-slate-900 hover:bg-slate-300/80 transition-colors"
               >
                 <X size={11} />
@@ -684,26 +688,26 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
           </div>
         </div>
 
-        <Tooltip content="刷新页面" side="top">
+        <Tooltip content={t('browser.refresh')} side="top">
           <button
             type="button"
             onClick={() => {
               if (canEmbedNative) void controlEmbeddedBrowser('reload', currentTabId)
               else setReloadNonce((n) => n + 1)
             }}
-            aria-label="刷新预览页"
+            aria-label={t('browser.refreshAria')}
             className="h-7 w-7 rounded-full border border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900 grid place-items-center shrink-0 transition-colors"
           >
             <RefreshCw size={13} />
           </button>
         </Tooltip>
-        <Tooltip content={viewport === 'desktop' ? '当前：桌面端视口（点击切换手机端 390px）' : '当前：手机端视口 390px（点击切回桌面端）'} side="top">
+        <Tooltip content={viewport === 'desktop' ? t('browser.viewportDesktopTip') : t('browser.viewportMobileTip')} side="top">
           <button
             type="button"
             onClick={() => setViewport((v) => (v === 'desktop' ? 'mobile' : 'desktop'))}
-            aria-label="切换预览视口"
+            aria-label={t('browser.viewportAria')}
             aria-pressed={viewport === 'mobile'}
-            title={viewport === 'desktop' ? '桌面端视口' : '手机端视口 (390px)'}
+            title={viewport === 'desktop' ? t('browser.viewportDesktop') : t('browser.viewportMobile')}
             className={`h-7 w-7 rounded-full border grid place-items-center shrink-0 transition-colors ${
               viewport === 'mobile'
                 ? 'border-blue-300 bg-[#EEF2FF] text-[#4268E8]'
@@ -713,11 +717,11 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
             {viewport === 'mobile' ? <Smartphone size={13} /> : <Monitor size={13} />}
           </button>
         </Tooltip>
-        <Tooltip content="在外部浏览器窗口打开" side="top">
+        <Tooltip content={t('browser.openExternalTip')} side="top">
           <button
             type="button"
             onClick={() => void openNativeBrowserWindow(activeUrl)}
-            aria-label="外部打开"
+            aria-label={t('browser.openExternalAria')}
             className="h-7 w-7 rounded-full border border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900 grid place-items-center shrink-0 transition-colors"
           >
             <ExternalLink size={12} />
@@ -1012,7 +1016,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-semibold text-slate-800 truncate">
                     <CheckCircle2 size={12} className={agentVerify.consoleErrors.length > 0 ? 'text-rose-500' : 'text-emerald-600'} />
-                    <span className="truncate">Agent 实证快照 · {agentVerify.url}</span>
+                    <span className="truncate">{t('browser.agentSnapshot', { url: agentVerify.url })}</span>
                   </div>
                   <span className="font-mono text-[10px] text-slate-500 shrink-0">
                     Errors={agentVerify.consoleErrors.length} · Failed={agentVerify.failedRequests.length}
@@ -1021,7 +1025,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                 {agentVerify.screenshotDataUrl && (
                   <img
                     src={agentVerify.screenshotDataUrl}
-                    alt="Agent 浏览器实证截图"
+                    alt={t('browser.agentScreenshotAlt')}
                     className="w-full max-h-40 object-cover object-top rounded border border-slate-200"
                   />
                 )}
@@ -1035,8 +1039,8 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                 <div className="w-9 h-9 rounded-2xl bg-[#EEF2FF] text-[#4268E8] grid place-items-center mx-auto">
                   <Globe size={18} />
                 </div>
-                <div className="text-[14px] font-semibold text-slate-900">新标签页</div>
-                <div className="text-[11px] text-slate-400">输入网址、本地开发端口或检索常用开发文档</div>
+                <div className="text-[14px] font-semibold text-slate-900">{t('browser.newTab')}</div>
+                <div className="text-[11px] text-slate-400">{t('browser.newTabDesc')}</div>
               </div>
 
               <form
@@ -1051,7 +1055,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                   type="text"
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
-                  placeholder="输入网址（如 localhost:5173 或 github.com）回车访问..."
+                  placeholder={t('browser.newTabPlaceholder')}
                   className="flex-1 min-w-0 bg-transparent text-[12px] text-slate-800 placeholder:text-slate-400 outline-none"
                 />
                 {urlInput.trim() && (
@@ -1059,32 +1063,32 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                     type="submit"
                     className="h-6 px-2.5 rounded-full bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] shrink-0 transition-colors"
                   >
-                    前往
+                    {t('browser.go')}
                   </button>
                 )}
               </form>
 
               <div className="space-y-2">
-                <div className="text-[11px] font-semibold text-slate-500">本地开发与项目</div>
+                <div className="text-[11px] font-semibold text-slate-500">{t('browser.localDev')}</div>
                 <div className="grid grid-cols-2 gap-2">
                   {repoWebUrl && (
                     <button
                       type="button"
-                      onClick={() => navigate(repoWebUrl, '项目远程仓库')}
+                      onClick={() => navigate(repoWebUrl, t('browser.repoRemote'))}
                       className="col-span-2 flex items-center gap-2.5 p-2.5 rounded-xl border border-[#C7D2FE]/80 bg-[#EEF2FF]/60 hover:bg-[#EEF2FF] text-left transition-colors"
                     >
                       <FolderGit2 size={15} className="text-[#4268E8] shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11.5px] font-semibold text-slate-900 truncate">当前项目远程仓库</div>
+                        <div className="text-[11.5px] font-semibold text-slate-900 truncate">{t('browser.repoRemote')}</div>
                         <div className="text-[10.5px] font-mono text-slate-500 truncate">{formatHostPath(repoWebUrl)}</div>
                       </div>
                     </button>
                   )}
                   {[
-                    { label: 'Vite 前端开发', url: 'http://localhost:5173/' },
+                    { label: t('browser.viteDev'), url: 'http://localhost:5173/' },
                     { label: 'React / Next.js', url: 'http://localhost:3000/' },
-                    { label: 'Tauri 桌面端口', url: 'http://localhost:1420/' },
-                    { label: '本地后端服务', url: 'http://localhost:8080/' },
+                    { label: t('browser.tauriDev'), url: 'http://localhost:1420/' },
+                    { label: t('browser.backendDev'), url: 'http://localhost:8080/' },
                   ].map((port) => (
                     <button
                       key={port.url}
@@ -1103,13 +1107,13 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
               </div>
 
               <div className="space-y-2">
-                <div className="text-[11px] font-semibold text-slate-500">常用开发导航</div>
+                <div className="text-[11px] font-semibold text-slate-500">{t('browser.commonNav')}</div>
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     { label: 'GitHub', url: 'https://github.com' },
-                    { label: 'MDN 中文文档', url: 'https://developer.mozilla.org/zh-CN/' },
+                    { label: t('browser.mdnDocs'), url: t('browser.mdnUrl') },
                     { label: 'Can I Use', url: 'https://caniuse.com' },
-                    { label: 'NPM 包仓库', url: 'https://www.npmjs.com' },
+                    { label: t('browser.npmRegistry'), url: 'https://www.npmjs.com' },
                     { label: 'Crates.io', url: 'https://crates.io' },
                     { label: 'Stack Overflow', url: 'https://stackoverflow.com' },
                   ].map((site) => (
@@ -1130,7 +1134,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-                      <History size={11} /> 最近访问
+                      <History size={11} /> {t('browser.recentHistory')}
                     </span>
                   </div>
                   <div className="space-y-1">
@@ -1150,7 +1154,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                         </button>
                         <button
                           type="button"
-                          aria-label="移除历史"
+                          aria-label={t('browser.removeHistory')}
                           onClick={() => removeHistoryItem(h.url)}
                           className="w-5 h-5 rounded-full grid place-items-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
                         >

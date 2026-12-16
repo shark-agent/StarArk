@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileCode2, FolderGit2, MessageSquare, Search, X } from 'lucide-react'
 import type { AgentThread } from '../types/agent'
+import { useI18n } from '../i18n'
 
 interface Props {
   threads: AgentThread[]
@@ -29,6 +30,7 @@ function makeSnippet(text: string, q: string): string {
 }
 
 export function GlobalSearchModal({ threads, onSelectResult, onClose }: Props) {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -46,7 +48,7 @@ export function GlobalSearchModal({ threads, onSelectResult, onClose }: Props) {
         out.push({
           key: `${th.id}-title`,
           threadId: th.id,
-          threadTitle: th.title || '新对话',
+          threadTitle: th.title || t('sidebar.newThreadTitle'),
           repoName: th.repoName,
           kind: 'title',
           snippet: th.title,
@@ -58,7 +60,7 @@ export function GlobalSearchModal({ threads, onSelectResult, onClose }: Props) {
           out.push({
             key: `${th.id}-${m.id}`,
             threadId: th.id,
-            threadTitle: th.title || '新对话',
+            threadTitle: th.title || t('sidebar.newThreadTitle'),
             repoName: th.repoName,
             msgId: m.id,
             kind: 'message',
@@ -70,11 +72,11 @@ export function GlobalSearchModal({ threads, onSelectResult, onClose }: Props) {
           out.push({
             key: `${th.id}-${m.id}-file`,
             threadId: th.id,
-            threadTitle: th.title || '新对话',
+            threadTitle: th.title || t('sidebar.newThreadTitle'),
             repoName: th.repoName,
             msgId: m.id,
             kind: 'file',
-            snippet: `修改文件：${hit}`,
+            snippet: t('search.editedFile', { file: hit }),
             time: m.time || th.updatedAt,
           })
         } else if (m.evidence?.some((ev) => `${ev.command} ${ev.snippet}`.toLowerCase().includes(q))) {
@@ -82,7 +84,7 @@ export function GlobalSearchModal({ threads, onSelectResult, onClose }: Props) {
           out.push({
             key: `${th.id}-${m.id}-ev`,
             threadId: th.id,
-            threadTitle: th.title || '新对话',
+            threadTitle: th.title || t('sidebar.newThreadTitle'),
             repoName: th.repoName,
             msgId: m.id,
             kind: 'evidence',
@@ -120,13 +122,13 @@ export function GlobalSearchModal({ threads, onSelectResult, onClose }: Props) {
                 onClose()
               }
             }}
-            placeholder="跨所有历史对话搜索：关键词、报错信息、文件名或命令..."
+            placeholder={t('search.placeholder')}
             className="flex-1 bg-transparent text-[13px] text-slate-800 placeholder:text-slate-400 outline-none"
           />
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭全局搜索"
+            aria-label={t('search.closeAria')}
             className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X size={14} />
@@ -136,11 +138,11 @@ export function GlobalSearchModal({ threads, onSelectResult, onClose }: Props) {
         <div className="max-h-[58vh] overflow-y-auto divide-y divide-slate-100">
           {!query.trim() ? (
             <div className="py-8 text-center text-xs text-slate-400">
-              输入关键词即可跨所有历史对话秒级检索，点击结果直达对应消息气泡
+              {t('search.emptyPrompt')}
             </div>
           ) : results.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">
-              未在历史对话中找到包含「{query}」的内容
+              {t('search.noMatch', { query })}
             </div>
           ) : (
             results.map((r) => (

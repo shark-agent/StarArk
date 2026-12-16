@@ -31,6 +31,7 @@ import {
 import type { AgentThread, RepoItem, Skill, ViewMode } from '../types/agent'
 import { formatShortcutLabel } from '../utils/shortcuts'
 import { Tooltip } from './ui/Tooltip'
+import { getSkillDisplayName, useI18n } from '../i18n'
 
 interface Props {
   view: ViewMode
@@ -87,6 +88,7 @@ export default function ThreadSidebar({
   onOpenOnboarding,
   onOpenAbout,
 }: Props) {
+  const { t: tr } = useI18n()
   const [filter, setFilter] = useState<'all' | 'running' | 'pending' | 'archived'>('all')
   const [threadQuery, setThreadQuery] = useState('')
   const [groupByRepo, setGroupByRepo] = useState<boolean>(true)
@@ -186,7 +188,7 @@ export default function ThreadSidebar({
               <MessageSquare size={13} className={active ? 'text-[#4268E8] shrink-0' : 'text-slate-400 shrink-0'} />
             )}
             <span className={`text-[12.5px] truncate flex-1 min-w-0 ${active ? 'font-semibold text-[#4268E8]' : 'font-medium text-slate-700'}`}>
-              {t.title || '新对话'}
+              {t.title || tr('sidebar.newThreadTitle')}
             </span>
             {!hideRepoName && t.repoName && (
               <span className={`text-[10px] font-mono text-slate-400 shrink-0 max-w-[54px] truncate ${menuOpen ? 'hidden' : 'group-hover:hidden'}`}>
@@ -195,7 +197,7 @@ export default function ThreadSidebar({
             )}
             {t.worktreeIsolated === false && !t.worktreePath && (
               <span className={`text-[9px] font-mono px-1 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0 ${menuOpen ? 'hidden' : 'group-hover:hidden'}`}>
-                直写
+                {tr('sidebar.directWrite')}
               </span>
             )}
             <span className={`text-[10px] font-mono text-slate-400 shrink-0 ${menuOpen ? 'hidden' : 'group-hover:hidden'}`}>
@@ -209,27 +211,27 @@ export default function ThreadSidebar({
             menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
           }`}
         >
-          <Tooltip content="更多操作 (置顶/分享/归档/删除)">
+          <Tooltip content={tr('sidebar.moreActions')}>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
                 setMenuThreadId(menuOpen ? null : t.id)
               }}
-              aria-label="对话更多操作"
+              aria-label={tr('sidebar.moreActionsAria')}
               className="w-5 h-5 grid place-items-center rounded-md text-slate-600 hover:text-slate-950 hover:bg-slate-100 transition-colors"
             >
               <MoreHorizontal size={13} />
             </button>
           </Tooltip>
-          <Tooltip content="删除对话">
+          <Tooltip content={tr('sidebar.delete')}>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
                 onDeleteThread(t.id)
               }}
-              aria-label="移除对话"
+              aria-label={tr('sidebar.delete')}
               className="w-5 h-5 grid place-items-center rounded-md text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition-colors"
             >
               <X size={13} />
@@ -248,19 +250,19 @@ export default function ThreadSidebar({
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
             >
               {t.pinned ? <PinOff size={12} /> : <Pin size={12} />}
-              <span>{t.pinned ? '取消置顶' : '置顶对话'}</span>
+              <span>{t.pinned ? tr('sidebar.unpin') : tr('sidebar.pin')}</span>
             </button>
             <button
               type="button"
               onClick={() => {
-                setRenameText(t.title || '新对话')
+                setRenameText(t.title || tr('sidebar.newThreadTitle'))
                 setRenamingId(t.id)
                 setMenuThreadId(null)
               }}
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
             >
               <Pencil size={12} />
-              <span>重命名</span>
+              <span>{tr('sidebar.rename')}</span>
             </button>
             <button
               type="button"
@@ -268,7 +270,7 @@ export default function ThreadSidebar({
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
             >
               <Share2 size={12} />
-              <span>分享 / 导出</span>
+              <span>{tr('sidebar.share')}</span>
             </button>
             <button
               type="button"
@@ -276,7 +278,7 @@ export default function ThreadSidebar({
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
             >
               {t.archived ? <ArchiveRestore size={12} /> : <Archive size={12} />}
-              <span>{t.archived ? '取消归档' : '归档对话'}</span>
+              <span>{t.archived ? tr('sidebar.unarchive') : tr('sidebar.archive')}</span>
             </button>
             <div className="my-1 border-t border-slate-100" />
             <button
@@ -285,7 +287,7 @@ export default function ThreadSidebar({
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 text-rose-600 text-left"
             >
               <Trash2 size={12} />
-              <span>删除对话</span>
+              <span>{tr('sidebar.delete')}</span>
             </button>
           </div>
         )}
@@ -366,7 +368,7 @@ export default function ThreadSidebar({
         <div
           role="separator"
           aria-orientation="vertical"
-          aria-label="拖拽调整左侧栏宽度"
+          aria-label={tr('sidebar.resizeAria')}
           onMouseDown={startSidebarResize}
           onDoubleClick={() => {
             setSidebarWidth(null)
@@ -386,13 +388,13 @@ export default function ThreadSidebar({
             className="flex-1 h-9 px-3 rounded-lg bg-[#4268E8] text-white text-[13px] font-medium hover:bg-[#3557D0] flex items-center justify-center gap-2 shadow-sm transition"
           >
             <Plus size={15} />
-            <span>新建对话</span>
+            <span>{tr('sidebar.newThread')}</span>
           </button>
           {mobileOpen && onCloseMobile && (
             <button
               type="button"
               onClick={onCloseMobile}
-              aria-label="收起侧栏"
+              aria-label={tr('sidebar.collapse')}
               className="md:hidden h-9 w-9 rounded-lg border border-slate-200 bg-white text-slate-500 grid place-items-center"
             >
               <X size={15} />
@@ -400,61 +402,61 @@ export default function ThreadSidebar({
           )}
         </div>
 
-        <div className="relative flex items-center">
-          <Search size={13} className="absolute left-2.5 text-slate-400 pointer-events-none" />
+        <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200/80 bg-white/90 focus-within:bg-white focus-within:border-[#4268E8] transition">
+          <Search size={13} className="text-slate-400 shrink-0 pointer-events-none" />
           <input
             value={threadQuery}
             onChange={(e) => setThreadQuery(e.target.value)}
-            placeholder="搜索项目或任务"
-            className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-200/80 bg-white/90 focus:bg-white focus:border-[#4268E8] text-[12px] text-slate-700 placeholder:text-slate-400 outline-none transition"
+            placeholder={tr('sidebar.searchPlaceholder')}
+            className="flex-1 min-w-0 bg-transparent text-[12px] text-slate-700 placeholder:text-slate-400 outline-none"
           />
           {threadQuery ? (
             <button
               type="button"
               onClick={() => setThreadQuery('')}
-              aria-label="清空搜索"
-              className="absolute right-2 text-slate-400 hover:text-slate-600"
+              aria-label={tr('sidebar.clearSearch')}
+              className="text-slate-400 hover:text-slate-600 shrink-0"
             >
               <X size={12} />
             </button>
           ) : (
-            <span className="absolute right-2.5 text-[10px] text-slate-400 font-mono pointer-events-none">{formatShortcutLabel('Mod+F')}</span>
+            <span className="text-[10px] text-slate-400 font-mono shrink-0 pointer-events-none">{formatShortcutLabel('Mod+F')}</span>
           )}
         </div>
 
         <div className="flex items-center gap-1.5">
-          <div className="flex-1 min-w-0 grid grid-cols-4 rounded-lg bg-[#EAECEF] p-0.5 text-[11px] font-medium">
+          <div className="flex-1 min-w-0 flex items-center gap-0.5 rounded-lg bg-[#EAECEF] p-0.5 text-[10.5px] font-medium">
             <button
               onClick={() => setFilter('all')}
-              className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`flex-1 min-w-0 h-6 px-1 rounded-md transition truncate ${filter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
             >
-              全部{activeThreads.length > 0 ? ` ${activeThreads.length}` : ''}
+              {tr('sidebar.filterAll')}{activeThreads.length > 0 ? ` ${activeThreads.length}` : ''}
             </button>
             <button
               onClick={() => setFilter('running')}
-              className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'running' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`flex-1 min-w-0 h-6 px-1 rounded-md transition truncate ${filter === 'running' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
             >
-              运行{runningCount > 0 ? ` ${runningCount}` : ''}
+              {tr('sidebar.filterRunning')}{runningCount > 0 ? ` ${runningCount}` : ''}
             </button>
             <button
               onClick={() => setFilter('pending')}
-              className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'pending' ? 'bg-white text-amber-700 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`flex-1 min-w-0 h-6 px-1 rounded-md transition truncate ${filter === 'pending' ? 'bg-white text-amber-700 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
             >
-              待改{pendingCount > 0 ? ` ${pendingCount}` : ''}
+              {tr('sidebar.filterPending')}{pendingCount > 0 ? ` ${pendingCount}` : ''}
             </button>
             <button
               onClick={() => setFilter('archived')}
-              className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'archived' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+              className={`flex-1 min-w-0 h-6 px-1 rounded-md transition truncate ${filter === 'archived' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
             >
-              归档{archivedThreads.length > 0 ? ` ${archivedThreads.length}` : ''}
+              {tr('sidebar.filterArchived')}{archivedThreads.length > 0 ? ` ${archivedThreads.length}` : ''}
             </button>
           </div>
           {filter !== 'archived' && repos.length > 0 && (
-            <Tooltip content={groupByRepo ? '当前：按项目分组（点击切换为时间序）' : '当前：按时间平铺（点击切换为按项目分组）'}>
+            <Tooltip content={groupByRepo ? tr('sidebar.groupByRepoOn') : tr('sidebar.groupByRepoOff')}>
               <button
                 type="button"
                 onClick={() => setGroupByRepo((v) => !v)}
-                aria-label={groupByRepo ? '切换为按时间平铺列表' : '切换为按项目分组'}
+                aria-label={groupByRepo ? tr('sidebar.groupByRepoOn') : tr('sidebar.groupByRepoOff')}
                 className={`h-7 w-7 shrink-0 grid place-items-center rounded-lg border transition-colors ${
                   groupByRepo
                     ? 'border-slate-200/90 bg-white text-slate-700 hover:text-slate-950 shadow-xs'
@@ -476,7 +478,7 @@ export default function ThreadSidebar({
                 <div className="space-y-0.5 pb-1.5 border-b border-slate-200/70">
                   <div className="px-1 py-0.5 flex items-center gap-1 text-[10.5px] font-semibold text-amber-700">
                     <Pin size={10} />
-                    <span>已置顶</span>
+                    <span>{tr('sidebar.pinned')}</span>
                     <span className="text-[10px] font-normal text-slate-400">({pinnedThreads.length})</span>
                   </div>
                   <div className="space-y-0.5">{pinnedThreads.map((t) => renderThreadCard(t, false))}</div>
@@ -525,25 +527,25 @@ export default function ThreadSidebar({
                       )}
                       <div className="flex items-center gap-0.5 shrink-0">
                         {onRenameRepo && !isRenamingRepo && (
-                          <Tooltip content="自定义项目显示名称" side="top">
+                          <Tooltip content={tr('sidebar.renameRepo')} side="top">
                             <button
                               type="button"
                               onClick={() => {
                                 setRenamingRepoId(repo.id)
                                 setRepoRenameText(repo.name)
                               }}
-                              aria-label={`重命名 ${repo.name}`}
+                              aria-label={tr('sidebar.renameRepo')}
                               className="opacity-0 group-hover/repo:opacity-100 w-6 h-6 grid place-items-center rounded-md hover:bg-slate-200/80 text-slate-400 hover:text-slate-900 transition-opacity"
                             >
                               <Pencil size={11} />
                             </button>
                           </Tooltip>
                         )}
-                        <Tooltip content={`在 ${repo.name} 中新建对话`} side="top">
+                        <Tooltip content={tr('sidebar.newThreadInRepo', { name: repo.name })} side="top">
                           <button
                             type="button"
                             onClick={() => { onNewThreadForRepo(repo.id); onCloseMobile?.() }}
-                            aria-label={`在 ${repo.name} 中新建对话`}
+                            aria-label={tr('sidebar.newThreadInRepo', { name: repo.name })}
                             className="w-6 h-6 grid place-items-center rounded-md hover:bg-slate-200/80 text-slate-500 hover:text-slate-900 shrink-0"
                           >
                             <Plus size={13} />
@@ -554,7 +556,7 @@ export default function ThreadSidebar({
                     {!isRepoCollapsed && (
                       items.length === 0 ? (
                         <div className="px-2 py-1.5 text-[10.5px] text-slate-400">
-                          点项目右侧 + 为 {repo.name} 开新对话
+                          {tr('sidebar.emptyRepoTip', { name: repo.name })}
                         </div>
                       ) : (
                         <div className="space-y-0.5 pl-1">{items.map((t) => renderThreadCard(t, true))}</div>
@@ -565,7 +567,7 @@ export default function ThreadSidebar({
               })}
               {unmatchedThreads.length > 0 && (
                 <div className="space-y-0.5">
-                  <div className="px-1 text-[10.5px] font-semibold text-slate-500">其他项目</div>
+                  <div className="px-1 text-[10.5px] font-semibold text-slate-500">{tr('sidebar.otherThreads')}</div>
                   <div className="space-y-0.5">{unmatchedThreads.map((t) => renderThreadCard(t, false))}</div>
                 </div>
               )}
@@ -573,12 +575,12 @@ export default function ThreadSidebar({
           ) : visibleThreads.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-200 bg-white/50 px-3 py-4 text-center text-[11px] text-slate-400">
               {filter === 'running'
-                ? '暂无运行中对话'
+                ? tr('sidebar.emptyRunning')
                 : filter === 'pending'
-                  ? '暂无待确认变更'
+                  ? tr('sidebar.emptyPending')
                   : filter === 'archived'
-                    ? '暂无已归档对话'
-                    : '点击上方新建对话开始'}
+                    ? tr('sidebar.emptyArchived')
+                    : tr('sidebar.emptyDefault')}
             </div>
           ) : (
             <div className="space-y-1">{visibleThreads.map((t) => renderThreadCard(t, false))}</div>
@@ -594,16 +596,16 @@ export default function ThreadSidebar({
             >
               {skillsExpanded ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
               <Zap size={13} className="text-[#4268E8] shrink-0" />
-              <span>技能模板</span>
+              <span>{tr('sidebar.skills')}</span>
               <span className="text-[11px] font-normal text-slate-400">({skills.length})</span>
             </button>
             {skillsExpanded && (
-              <button onClick={() => { setSkillSearchOpen((v) => !v); setSq('') }} aria-label="搜索技能" className="text-slate-400 hover:text-slate-700 p-0.5">
+              <button onClick={() => { setSkillSearchOpen((v) => !v); setSq('') }} aria-label={tr('sidebar.searchSkills')} className="text-slate-400 hover:text-slate-700 p-0.5">
                 <Search size={12} />
               </button>
             )}
-            <Tooltip content="新建技能模板">
-              <button onClick={() => { onAddSkill(); onCloseMobile?.() }} aria-label="新建技能模板" className="ml-1 text-slate-400 hover:text-slate-700 p-0.5">
+            <Tooltip content={tr('sidebar.newSkill')}>
+              <button onClick={() => { onAddSkill(); onCloseMobile?.() }} aria-label={tr('sidebar.newSkill')} className="ml-1 text-slate-400 hover:text-slate-700 p-0.5">
                 <Plus size={13} />
               </button>
             </Tooltip>
@@ -614,7 +616,7 @@ export default function ThreadSidebar({
                 <input
                   value={sq}
                   onChange={(e) => setSq(e.target.value)}
-                  placeholder="筛选技能..."
+                  placeholder={tr('sidebar.searchSkills')}
                   className="w-full h-7 mb-1.5 px-2 text-xs bg-white border border-slate-200 rounded-md outline-none focus:border-slate-900"
                 />
               )}
@@ -631,8 +633,8 @@ export default function ThreadSidebar({
                       }`}
                     >
                       <Ic size={14} className={active ? 'text-[#4268E8] shrink-0' : 'text-slate-500 shrink-0'} />
-                      <span className={`text-[12.5px] font-medium truncate flex-1 ${active ? 'text-[#4268E8]' : 'text-slate-700'}`}>{s.name}</span>
-                      {!s.enabled && <span className="text-[9px] text-slate-400 border border-slate-200 rounded px-1">停用</span>}
+                      <span className={`text-[12.5px] font-medium truncate flex-1 ${active ? 'text-[#4268E8]' : 'text-slate-700'}`}>{getSkillDisplayName(s, tr)}</span>
+                      {!s.enabled && <span className="text-[9px] text-slate-400 border border-slate-200 rounded px-1">{tr('sidebar.disabled')}</span>}
                     </button>
                   )
                 })}
@@ -643,7 +645,7 @@ export default function ThreadSidebar({
       </div>
 
       <div className="h-11 shrink-0 px-2.5 flex items-center justify-between gap-1 bg-[#F5F6F8]">
-        <Tooltip content="模型与安全设置" side="top" shortcut={formatShortcutLabel('Mod+,')}>
+        <Tooltip content={tr('sidebar.settingsTip')} side="top" shortcut={formatShortcutLabel('Mod+,')}>
           <button
             type="button"
             onClick={() => { onOpenSettings(); onCloseMobile?.() }}
@@ -652,26 +654,26 @@ export default function ThreadSidebar({
             }`}
           >
             <Settings size={14} className={view === 'settings' ? 'text-[#4268E8] shrink-0' : 'text-slate-500 shrink-0'} />
-            <span className="truncate">设置中心</span>
+            <span className="truncate">{tr('sidebar.settings')}</span>
           </button>
         </Tooltip>
         <div className="flex items-center gap-0.5 shrink-0">
-          <Tooltip content="接入本地项目" side="top">
+          <Tooltip content={tr('sidebar.connectRepo')} side="top">
             <button
               type="button"
               onClick={() => { onOpenOnboarding(); onCloseMobile?.() }}
-              aria-label="接入本地项目"
+              aria-label={tr('sidebar.connectRepo')}
               className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 grid place-items-center transition"
             >
               <FolderPlus size={14} />
             </button>
           </Tooltip>
           {onOpenAbout && (
-            <Tooltip content="关于 StarArk" side="top">
+            <Tooltip content={tr('sidebar.about')} side="top">
               <button
                 type="button"
                 onClick={() => { onOpenAbout(); onCloseMobile?.() }}
-                aria-label="关于 StarArk"
+                aria-label={tr('sidebar.about')}
                 className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 grid place-items-center transition"
               >
                 <Info size={14} />

@@ -1,5 +1,6 @@
 import { Keyboard, Settings, X } from 'lucide-react'
 import { SHORTCUT_METAS, formatShortcutLabel, getShortcutBinding } from '../utils/shortcuts'
+import { useI18n } from '../i18n'
 
 interface Props {
   shortcuts?: Record<string, string>
@@ -8,12 +9,13 @@ interface Props {
 }
 
 export function ShortcutsModal({ shortcuts, onClose, onOpenSettingsShortcuts }: Props) {
-  const navItems = SHORTCUT_METAS.filter((m) => m.group === '全局导航')
+  const { t } = useI18n()
+  const navItems = SHORTCUT_METAS.filter((m) => m.group === '全局导航').map((m) => ({ ...m, label: t(`shortcut.${m.id}`) }))
   const editorItems = [
-    ...SHORTCUT_METAS.filter((m) => m.group === '工作区与检索'),
-    { id: 'save' as const, label: '保存文件树中当前编辑的文件', defaultBinding: 'Mod+S' },
-    { id: 'send' as const, label: '发送消息（Shift+Enter 换行）', defaultBinding: 'Enter' },
-    { id: 'esc' as const, label: '关闭弹窗、查找栏或返回对话', defaultBinding: 'Esc' },
+    ...SHORTCUT_METAS.filter((m) => m.group === '工作区与检索').map((m) => ({ ...m, label: t(`shortcut.${m.id}`) })),
+    { id: 'save' as const, label: t('shortcuts.saveFile'), defaultBinding: 'Mod+S' },
+    { id: 'send' as const, label: t('shortcuts.sendMsg'), defaultBinding: 'Enter' },
+    { id: 'esc' as const, label: t('shortcuts.escClose'), defaultBinding: 'Esc' },
   ]
 
   return (
@@ -28,7 +30,7 @@ export function ShortcutsModal({ shortcuts, onClose, onOpenSettingsShortcuts }: 
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <div className="flex items-center gap-2">
             <Keyboard size={15} className="text-slate-700" />
-            <h2 className="text-[13.5px] font-semibold text-slate-900">键盘快捷键速查表</h2>
+            <h2 className="text-[13.5px] font-semibold text-slate-900">{t('shortcuts.title')}</h2>
           </div>
           <div className="flex items-center gap-1">
             {onOpenSettingsShortcuts && (
@@ -40,13 +42,13 @@ export function ShortcutsModal({ shortcuts, onClose, onOpenSettingsShortcuts }: 
                 }}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
-                <Settings size={11} /> 自定义
+                <Settings size={11} /> {t('shortcuts.custom')}
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="关闭快捷键窗口"
+              aria-label={t('shortcuts.close')}
               className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
             >
               <X size={14} />
@@ -56,7 +58,7 @@ export function ShortcutsModal({ shortcuts, onClose, onOpenSettingsShortcuts }: 
 
         <div className="p-4 space-y-4 max-h-[70vh] overflow-y-auto">
           <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">全局导航</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('shortcuts.navGroup')}</div>
             <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100 bg-slate-50/40">
               {navItems.map((item) => (
                 <div key={item.id} className="flex items-center justify-between gap-3 px-3 py-2 text-[12px]">
@@ -70,7 +72,7 @@ export function ShortcutsModal({ shortcuts, onClose, onOpenSettingsShortcuts }: 
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">对话与代码编辑</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('shortcuts.editorGroup')}</div>
             <div className="rounded-xl border border-slate-200/80 divide-y divide-slate-100 bg-slate-50/40">
               {editorItems.map((item) => (
                 <div key={item.id} className="flex items-center justify-between gap-3 px-3 py-2 text-[12px]">

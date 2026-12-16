@@ -13,6 +13,7 @@ import {
   type GitStatusDetailResult,
 } from '../utils/desktopApi'
 import { Tooltip } from './ui/Tooltip'
+import { useI18n } from '../i18n'
 
 interface Props {
   repoPath: string
@@ -22,8 +23,9 @@ interface Props {
 }
 
 function DiffLines({ diff }: { diff: string }) {
+  const { t } = useI18n()
   if (!diff.trim()) {
-    return <div className="p-3 text-[11px] text-slate-400">暂无差异内容</div>
+    return <div className="p-3 text-[11px] text-slate-400">{t('git.noDiff')}</div>
   }
   return (
     <pre className="p-2.5 font-mono text-[11px] leading-relaxed overflow-x-auto bg-white">
@@ -46,6 +48,7 @@ function DiffLines({ diff }: { diff: string }) {
 }
 
 export default function GitTab({ repoPath, worktreePath, settings, onNotice }: Props) {
+  const { t } = useI18n()
   const [scope, setScope] = useState<'main' | 'worktree'>('main')
   const effectivePath = scope === 'worktree' && worktreePath ? worktreePath : repoPath
   const [subTab, setSubTab] = useState<'status' | 'log'>('status')
@@ -82,7 +85,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
   }, [effectivePath])
 
   const openFileDiff = async (file: string, staged: boolean, untracked = false) => {
-    setSelectedDiffTitle(`${staged ? '[已暂存] ' : ''}${file}`)
+    setSelectedDiffTitle(`${staged ? t('git.stagedPrefix') : ''}${file}`)
     setLoadingDiff(true)
     try {
       const r = await fetchGitFileDiff(effectivePath, file, { staged, untracked })
@@ -151,7 +154,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
   if (statusData && !statusData.hasGit) {
     return (
       <div className="flex-1 p-5 flex items-center justify-center text-center">
-        <div className="text-xs text-slate-500">当前目录尚未初始化 Git 仓库</div>
+        <div className="text-xs text-slate-500">{t('git.notInitialized')}</div>
       </div>
     )
   }
@@ -170,7 +173,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
             }`}
           >
             <GitCommitHorizontal size={11} />
-            <span>工作区 ({totalDirty})</span>
+            <span>{t('git.workspace', { count: totalDirty })}</span>
           </button>
           <button
             type="button"
@@ -180,13 +183,13 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
             }`}
           >
             <History size={11} />
-            <span>提交历史 ({commits.length})</span>
+            <span>{t('git.history', { count: commits.length })}</span>
           </button>
         </div>
 
         <div className="flex items-center gap-1.5">
           {worktreePath && (
-            <Tooltip content={scope === 'worktree' ? '当前查看任务隔离 Worktree，点击切回主仓库' : '点击查看该任务的隔离 Worktree 状态'}>
+            <Tooltip content={scope === 'worktree' ? t('git.worktreeTipActive') : t('git.worktreeTipMain')}>
               <button
                 type="button"
                 onClick={() => setScope((s) => (s === 'main' ? 'worktree' : 'main'))}
@@ -196,15 +199,15 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                     : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                {scope === 'worktree' ? '任务 Worktree' : '主工作区'}
+                {scope === 'worktree' ? t('git.worktreeLabel') : t('git.mainWorkspace')}
               </button>
             </Tooltip>
           )}
-          <Tooltip content="刷新 Git 状态与提交历史">
+          <Tooltip content={t('git.refreshTip')}>
             <button
               type="button"
               onClick={() => void refreshAll()}
-              aria-label="刷新 Git 状态"
+              aria-label={t('git.refreshAria')}
               className="p-1 rounded-md text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
             >
               <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
@@ -218,7 +221,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
           <div className="shrink-0 px-3 py-2.5 border-b border-slate-100 bg-slate-50/70 space-y-2">
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="font-semibold text-slate-700">
-                提交变更（已暂存 {statusData?.staged.length ?? 0} / 总 {totalDirty}）
+                {t('git.commitChanges', { staged: statusData?.staged.length ?? 0, total: totalDirty })}
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -226,7 +229,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                   onClick={() => void handleStage('stage', '*')}
                   className="text-blue-700 hover:underline"
                 >
-                  全部暂存
+                  {t('git.stageAll')}
                 </button>
                 {(statusData?.staged.length ?? 0) > 0 && (
                   <button
@@ -234,7 +237,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                     onClick={() => void handleStage('unstage', '*')}
                     className="text-slate-500 hover:underline"
                   >
-                    取消全部
+                    {t('git.unstageAll')}
                   </button>
                 )}
               </div>
@@ -250,10 +253,10 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                     void handleCommit()
                   }
                 }}
-                placeholder="输入 Commit Message..."
+                placeholder={t('git.commitPlaceholder')}
                 className="flex-1 min-w-0 h-7 px-2 rounded-md border border-slate-200 bg-white font-mono text-[11px] text-slate-800 placeholder:text-slate-400 outline-none focus:border-slate-400"
               />
-              <Tooltip content="根据当前 Diff 自动生成规范 Commit 信息">
+              <Tooltip content={t('git.aiGenTip')}>
                 <button
                   type="button"
                   disabled={generatingMsg}
@@ -261,7 +264,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                   className="h-7 px-2 rounded-md border border-slate-200 bg-white text-[11px] text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
                 >
                   {generatingMsg ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} className="text-amber-500" />}
-                  <span>AI 生成</span>
+                  <span>{t('git.aiGen')}</span>
                 </button>
               </Tooltip>
               <button
@@ -271,7 +274,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                 className="h-7 px-2.5 rounded-md bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 shrink-0 disabled:opacity-40 transition"
               >
                 {committing ? <Loader2 size={11} className="animate-spin" /> : <GitCommitHorizontal size={11} />}
-                <span>{(statusData?.staged.length ?? 0) > 0 ? '提交' : '暂存并提交'}</span>
+                <span>{(statusData?.staged.length ?? 0) > 0 ? t('git.commit') : t('git.stageAndCommit')}</span>
               </button>
             </div>
             {commitFeedback && (
@@ -284,13 +287,13 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
           <div className="p-3 space-y-3 text-xs">
             {totalDirty === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 bg-[#FBFBFC] p-5 text-center text-[11.5px] text-slate-500">
-                磁盘工作区干净（待审阅但未落盘的草稿请在「变更审查」查看）
+                {t('git.cleanWorkspace')}
               </div>
             ) : (
               <>
                 {statusData && statusData.staged.length > 0 && (
                   <div className="space-y-1">
-                    <div className="text-[11px] font-semibold text-emerald-700">已暂存更改 ({statusData.staged.length})</div>
+                    <div className="text-[11px] font-semibold text-emerald-700">{t('git.stagedChanges', { count: statusData.staged.length })}</div>
                     {statusData.staged.map((item) => (
                       <div key={`st-${item.file}`} className="group flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg hover:bg-slate-50">
                         <button
@@ -301,7 +304,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                           <span className="text-emerald-600 font-semibold w-3 shrink-0">{item.status}</span>
                           <span className="truncate">{item.file}</span>
                         </button>
-                        <Tooltip content="取消暂存">
+                        <Tooltip content={t('git.unstageFile')}>
                           <button
                             type="button"
                             onClick={() => void handleStage('unstage', item.file)}
@@ -317,7 +320,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
 
                 {statusData && statusData.unstaged.length > 0 && (
                   <div className="space-y-1">
-                    <div className="text-[11px] font-semibold text-amber-700">未暂存更改 ({statusData.unstaged.length})</div>
+                    <div className="text-[11px] font-semibold text-amber-700">{t('git.unstagedChanges', { count: statusData.unstaged.length })}</div>
                     {statusData.unstaged.map((item) => (
                       <div key={`us-${item.file}`} className="group flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg hover:bg-slate-50">
                         <button
@@ -328,7 +331,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                           <span className="text-amber-600 font-semibold w-3 shrink-0">{item.status}</span>
                           <span className="truncate">{item.file}</span>
                         </button>
-                        <Tooltip content="暂存此文件">
+                        <Tooltip content={t('git.stageFile')}>
                           <button
                             type="button"
                             onClick={() => void handleStage('stage', item.file)}
@@ -344,7 +347,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
 
                 {statusData && statusData.untracked.length > 0 && (
                   <div className="space-y-1">
-                    <div className="text-[11px] font-semibold text-slate-500">未跟踪文件 ({statusData.untracked.length})</div>
+                    <div className="text-[11px] font-semibold text-slate-500">{t('git.untrackedFiles', { count: statusData.untracked.length })}</div>
                     {statusData.untracked.map((file) => (
                       <div key={`ut-${file}`} className="group flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg hover:bg-slate-50">
                         <button
@@ -355,7 +358,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                           <span className="text-slate-400 font-semibold w-3 shrink-0">U</span>
                           <span className="truncate">{file}</span>
                         </button>
-                        <Tooltip content="暂存新文件">
+                        <Tooltip content={t('git.stageNewFile')}>
                           <button
                             type="button"
                             onClick={() => void handleStage('stage', file)}
@@ -374,7 +377,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
         ) : (
           <div className="p-2.5 space-y-1">
             {commits.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">暂无提交记录</div>
+              <div className="py-8 text-center text-xs text-slate-400">{t('git.noCommits')}</div>
             ) : (
               commits.map((c) => (
                 <button
@@ -422,8 +425,8 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
           </div>
         ) : subTab === 'status' && totalDirty > 0 ? (
           <div className="shrink-0 px-4 py-6 border-t border-slate-100 bg-[#FBFBFC] text-center space-y-1">
-            <div className="text-[12px] font-medium text-slate-600">点击上方任意变更文件查看工作区 Diff</div>
-            <div className="text-[11px] text-slate-400">支持单文件暂存（+）/ 取消暂存（-）与提交说明生成</div>
+            <div className="text-[12px] font-medium text-slate-600">{t('git.clickToDiff')}</div>
+            <div className="text-[11px] text-slate-400">{t('git.diffHint')}</div>
           </div>
         ) : null}
       </div>

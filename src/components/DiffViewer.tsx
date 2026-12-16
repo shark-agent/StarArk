@@ -3,8 +3,9 @@ import { ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, Crosshair, Exte
 import type { DiffFile, FileEditPayload, TaskVariant } from '../types/agent'
 import { computeAnnotatedFileLines, type AnnotatedDiffLine } from '../utils/diff'
 import { Tooltip } from './ui/Tooltip'
+import { useI18n } from '../i18n'
 
-const tabs = ['差异比对', '修改前', '修改后'] as const
+const tabs = ['diff', 'before', 'after'] as const
 type Tab = (typeof tabs)[number]
 
 const CONTEXT_LINES = 3
@@ -51,8 +52,9 @@ export default function DiffViewer({
   onOpenIde,
   ideName = 'Cursor',
 }: Props) {
+  const { t } = useI18n()
   const [fileIdx, setFileIdx] = useState(0)
-  const [tab, setTab] = useState<Tab>('差异比对')
+  const [tab, setTab] = useState<Tab>('diff')
   const [expandAllCtx, setExpandAllCtx] = useState(false)
   const [expandedGaps, setExpandedGaps] = useState<Record<string, boolean>>({})
   const [fullHeight, setFullHeight] = useState(false)
@@ -63,7 +65,7 @@ export default function DiffViewer({
 
   useEffect(() => {
     setFileIdx(0)
-    setTab('差异比对')
+    setTab('diff')
     setExpandAllCtx(false)
     setExpandedGaps({})
     setFullHeight(false)
@@ -171,7 +173,7 @@ export default function DiffViewer({
 
   // Rows + change anchors for 修改前 / 修改后
   const sideView = useMemo(() => {
-    const mode = tab === '修改前' ? 'before' : tab === '修改后' ? 'after' : 'diff'
+    const mode = tab === 'before' ? 'before' : tab === 'after' ? 'after' : 'diff'
     if (mode === 'diff') {
       const anchors: ChangeAnchor[] = blockRanges.map((b, blockIdx) => ({
         blockIdx,
@@ -262,7 +264,7 @@ export default function DiffViewer({
   if (!diff) return null
   const del = annotatedLines.filter((l) => l.type === 'del').length
   const add = annotatedLines.filter((l) => l.type === 'add').length
-  const totalContentRows = tab === '差异比对' ? diffItems.items.length : sideView.rows.length
+  const totalContentRows = tab === 'diff' ? diffItems.items.length : sideView.rows.length
   const isOverflowing = totalContentRows > 16
 
   const stepAnchor = (delta: number) => {
@@ -278,7 +280,7 @@ export default function DiffViewer({
     <section className="border border-slate-200 rounded-xl overflow-hidden bg-white">
       {variants && variants.length > 1 && onSelectVariant && (
         <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-2 flex-wrap">
-          <span className="text-[11px] font-semibold text-slate-500">A/B 方案对比：</span>
+          <span className="text-[11px] font-semibold text-slate-500">{t('diff.abCompare')}</span>
           {variants.map((v, idx) => (
             <button
               key={v.id}
@@ -316,22 +318,22 @@ export default function DiffViewer({
             onClick={() => onOpenIde(diff.file, activeAnchor?.lineNo ?? diff.startLine)}
             className="h-7 px-2.5 rounded-md border border-slate-200 bg-white text-[11px] text-slate-600 hover:bg-slate-50 flex items-center gap-1 whitespace-nowrap shrink-0"
           >
-            <ExternalLink size={11} /> 在 {ideName} 打开
+            <ExternalLink size={11} /> {t('diff.openInIde', { ide: ideName })}
           </button>
         )}
       </div>
 
       <div className="flex items-center px-4 mt-2 border-b border-slate-200 gap-2 flex-wrap">
         <div className="flex items-end">
-          {tabs.map((t) => (
+          {tabs.map((tabId) => (
             <button
-              key={t}
-              onClick={() => setTab(t)}
+              key={tabId}
+              onClick={() => setTab(tabId)}
               className={`mr-5 pb-2 text-xs -mb-px border-b-2 transition whitespace-nowrap ${
-                tab === t ? 'border-[#4268E8] text-[#4268E8] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-700'
+                tab === tabId ? 'border-[#4268E8] text-[#4268E8] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
-              {t}
+              {tabId === 'diff' ? t('diff.tabDiff') : tabId === 'before' ? t('diff.tabBefore') : t('diff.tabAfter')}
             </button>
           ))}
         </div>
@@ -339,7 +341,7 @@ export default function DiffViewer({
         <div className="ml-auto pb-1.5 flex items-center gap-2 flex-wrap">
           {anchors.length > 0 && (
             <div className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] text-slate-600">
-              <Tooltip content="重新定位到当前改动行">
+              <Tooltip content={t('diff.locateTip')}>
                 <button
                   type="button"
                   onClick={() => scrollToAnchor(activeAnchor)}
@@ -347,16 +349,16 @@ export default function DiffViewer({
                 >
                   <Crosshair size={11} className="text-blue-600 shrink-0" />
                   <span>
-                    {tab === '差异比对' ? '改动' : '已定位'} {safeAnchorIdx + 1}/{anchors.length} · L{activeAnchor?.lineNo}
+                    {tab === 'diff' ? t('diff.changeLabel') : t('diff.locatedLabel')} {safeAnchorIdx + 1}/{anchors.length} · L{activeAnchor?.lineNo}
                   </span>
                 </button>
               </Tooltip>
               {anchors.length > 1 && (
                 <>
-                  <button type="button" onClick={() => stepAnchor(-1)} aria-label="上一处改动" className="p-0.5 rounded hover:bg-slate-200">
+                  <button type="button" onClick={() => stepAnchor(-1)} aria-label={t('diff.prevChange')} className="p-0.5 rounded hover:bg-slate-200">
                     <ChevronUp size={12} />
                   </button>
-                  <button type="button" onClick={() => stepAnchor(1)} aria-label="下一处改动" className="p-0.5 rounded hover:bg-slate-200">
+                  <button type="button" onClick={() => stepAnchor(1)} aria-label={t('diff.nextChange')} className="p-0.5 rounded hover:bg-slate-200">
                     <ChevronDown size={12} />
                   </button>
                 </>
@@ -364,7 +366,7 @@ export default function DiffViewer({
             </div>
           )}
 
-          {tab === '差异比对' && (diffItems.gapCount > 0 || expandAllCtx) && (
+          {tab === 'diff' && (diffItems.gapCount > 0 || expandAllCtx) && (
             <button
               type="button"
               onClick={() => {
@@ -374,7 +376,7 @@ export default function DiffViewer({
               className="h-6 px-2 rounded-md border border-slate-200 bg-white text-[11px] text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1 whitespace-nowrap"
             >
               {expandAllCtx ? <ChevronsDownUp size={11} /> : <ChevronsUpDown size={11} />}
-              <span>{expandAllCtx ? '仅看变更块' : '展开全部上下文'}</span>
+              <span>{expandAllCtx ? t('diff.collapseCtx') : t('diff.expandCtx')}</span>
             </button>
           )}
 
@@ -384,12 +386,12 @@ export default function DiffViewer({
               onClick={() => setFullHeight((v) => !v)}
               className="h-6 px-2 rounded-md border border-slate-200 bg-white text-[11px] text-slate-600 hover:bg-slate-50 whitespace-nowrap"
             >
-              {fullHeight ? '收起高度' : '展开全高'}
+              {fullHeight ? t('diff.collapseHeight') : t('diff.expandHeight')}
             </button>
           )}
 
           <span className="text-xs font-mono whitespace-nowrap">
-            <span className="text-rose-500">-{del} 行</span>, <span className="text-emerald-600">+{add} 行</span>
+            <span className="text-rose-500">{t('diff.linesDel', { count: del })}</span>, <span className="text-emerald-600">{t('diff.linesAdd', { count: add })}</span>
           </span>
         </div>
       </div>
@@ -399,7 +401,7 @@ export default function DiffViewer({
         className={`relative font-mono leading-[22px] overflow-x-auto py-1 ${fullHeight ? '' : 'max-h-[380px] overflow-y-auto'}`}
         style={{ fontSize }}
       >
-        {tab === '差异比对'
+        {tab === 'diff'
           ? diffItems.items.map((item) => {
               if (item.kind === 'gap') {
                 return (
@@ -410,7 +412,7 @@ export default function DiffViewer({
                     className="w-full flex items-center justify-center gap-2 py-1 px-3 bg-slate-50/90 hover:bg-blue-50/60 border-y border-slate-100 text-[11px] text-slate-500 hover:text-blue-700 transition font-sans"
                   >
                     <ChevronsUpDown size={12} />
-                    <span>已折叠 {item.count} 行未改动代码（第 {item.startLine}–{item.endLine} 行）· 点击展开</span>
+                    <span>{t('diff.collapsedGap', { count: item.count, start: item.startLine, end: item.endLine })}</span>
                   </button>
                 )
               }
@@ -440,7 +442,7 @@ export default function DiffViewer({
             })
           : sideView.rows.map((r, rowIdx) => {
               const l = r.line
-              const lineNo = tab === '修改前' ? (l.oldLine ?? rowIdx + 1) : (l.newLine ?? rowIdx + 1)
+              const lineNo = tab === 'before' ? (l.oldLine ?? rowIdx + 1) : (l.newLine ?? rowIdx + 1)
               const isChanged = l.type !== 'ctx'
               const isActiveBlock = activeAnchor && r.blockIdx === activeAnchor.blockIdx
               const highlight =

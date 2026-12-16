@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { BranchPopover } from './BranchPopover'
 import { Tooltip } from './ui/Tooltip'
 import { StarArkLogo } from './ui/StarArkLogo'
+import { getProviderDisplayName, useI18n } from '../i18n'
 import {
   AlertCircle,
   AlertTriangle,
@@ -122,45 +123,7 @@ interface Props {
   onOpenOnboarding: () => void
 }
 
-const errorCodeMeta: Record<ProviderErrorCode, string> = {
-  rate_limit: '限流 (429)',
-  quota_exceeded: '额度/余额不足',
-  auth_failed: '鉴权失败 (401/403)',
-  model_not_found: '模型不可用 (404)',
-  context_overflow: '上下文超限',
-  server_overloaded: '服务端繁忙',
-  timeout: '请求超时',
-  network: '网络连接失败',
-  bad_request: '请求参数错误 (400)',
-  unknown: '请求异常',
-}
-
-const starters = [
-  {
-    label: '定位并修复报错',
-    prompt: '请先运行类型/构建检查或扫描关键代码，帮我找出当前项目的报错并修复。',
-    icon: Bug,
-    badgeCls: 'bg-rose-50 text-rose-600',
-  },
-  {
-    label: '梳理项目结构',
-    prompt: '扫描当前仓库文件结构，告诉我核心模块入口和主要数据流是怎么设计的。',
-    icon: FolderTree,
-    badgeCls: 'bg-blue-50 text-[#4268E8]',
-  },
-  {
-    label: '开发一个新功能',
-    prompt: '我想新增一个功能：',
-    icon: Rocket,
-    badgeCls: 'bg-emerald-50 text-emerald-600',
-  },
-  {
-    label: 'Code Review 改动',
-    prompt: '请检查当前 git diff 或核心组件中是否存在空值边界、并发或性能隐患。',
-    icon: GitPullRequest,
-    badgeCls: 'bg-amber-50 text-amber-600',
-  },
-]
+// errorCodeMeta and starters are localized inside ChatThreadView via useI18n()
 
 function renderInline(line: string) {
   const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
@@ -192,6 +155,7 @@ function CodeBlockCard({
   code: string
   onLocateFile?: (file: string) => void
 }) {
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   const firstLine = code.split('\n')[0]?.trim() || ''
   const pathMatch =
@@ -211,7 +175,7 @@ function CodeBlockCard({
               onClick={() => onLocateFile(detectedPath)}
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-700/80 hover:bg-slate-600 text-slate-100 transition"
             >
-              <FolderTree size={10} /> 在文件树打开
+              <FolderTree size={10} /> {t('chat.openInTree')}
             </button>
           )}
           <button
@@ -224,7 +188,7 @@ function CodeBlockCard({
             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-700/80 hover:bg-slate-600 text-slate-100 transition"
           >
             {copied ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
-            {copied ? '已复制' : '复制代码'}
+            {copied ? t('chat.copied') : t('chat.copyCode')}
           </button>
         </div>
       </div>
@@ -253,6 +217,7 @@ function renderFormattedText(text: string, onLocateFile?: (file: string) => void
 }
 
 function TraceBlock({ traces, live }: { traces: ToolTraceItem[]; live?: boolean }) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(Boolean(live))
   useEffect(() => {
     if (live) setOpen(true)
@@ -274,7 +239,7 @@ function TraceBlock({ traces, live }: { traces: ToolTraceItem[]; live?: boolean 
           <ChevronRight size={14} className="text-slate-400 shrink-0" />
         )}
         <span className="font-semibold text-slate-900">
-          {live ? `工具执行过程（执行中 · ${traces.length} 步）` : `工具执行过程（${traces.length} 步已完成）`}
+          {live ? t('chat.traceRunning', { count: traces.length }) : t('chat.traceDone', { count: traces.length })}
         </span>
         <span className="text-[11px] text-slate-400 truncate flex-1">
           {traces[traces.length - 1]?.label}
@@ -308,6 +273,7 @@ function TraceBlock({ traces, live }: { traces: ToolTraceItem[]; live?: boolean 
 }
 
 function EvidenceBlock({ evidence }: { evidence: EvidenceRecord[] }) {
+  const { t } = useI18n()
   const [expanded, setExpanded] = useState(false)
   if (evidence.length === 0) return null
   const last = evidence[evidence.length - 1]
@@ -317,7 +283,7 @@ function EvidenceBlock({ evidence }: { evidence: EvidenceRecord[] }) {
         <div className="flex items-center gap-1.5 min-w-0">
           <FileCheck2 size={13} className={last.ok ? 'text-emerald-600 shrink-0' : 'text-amber-600 shrink-0'} />
           <span className={`font-semibold ${last.ok ? 'text-emerald-900' : 'text-amber-900'}`}>
-            实证验收凭证（{last.ok ? '通过' : `退出码 ${last.exitCode}`}）
+            {t('chat.evidenceTitle', { status: last.ok ? t('chat.evidencePassed') : t('chat.evidenceExit', { code: last.exitCode }) })}
           </span>
           <span className="font-mono text-[11px] text-slate-600 truncate">{last.command}</span>
           <span className="text-[10.5px] font-mono text-slate-400 shrink-0">{last.durationMs}ms</span>
@@ -328,7 +294,7 @@ function EvidenceBlock({ evidence }: { evidence: EvidenceRecord[] }) {
             onClick={() => setExpanded((v) => !v)}
             className="text-[11px] text-slate-600 hover:text-slate-900 underline whitespace-nowrap shrink-0"
           >
-            {expanded ? '收起实证输出' : '查看实证输出'}
+            {expanded ? t('chat.evidenceHide') : t('chat.evidenceShow')}
           </button>
         )}
       </div>
@@ -390,6 +356,45 @@ export default function ChatThreadView({
   onOpenSettings,
   onOpenOnboarding,
 }: Props) {
+  const { t } = useI18n()
+  const errorCodeMeta: Record<ProviderErrorCode, string> = {
+    rate_limit: t('chat.errRateLimit'),
+    quota_exceeded: t('chat.errQuota'),
+    auth_failed: t('chat.errAuth'),
+    model_not_found: t('chat.errModelNotFound'),
+    context_overflow: t('chat.errContext'),
+    server_overloaded: t('chat.errServer'),
+    timeout: t('chat.errTimeout'),
+    network: t('chat.errNetwork'),
+    bad_request: t('chat.errBadRequest'),
+    unknown: t('chat.errUnknown'),
+  }
+  const starters = [
+    {
+      label: t('chat.starterFixLabel'),
+      prompt: t('chat.starterFixPrompt'),
+      icon: Bug,
+      badgeCls: 'bg-rose-50 text-rose-600',
+    },
+    {
+      label: t('chat.starterStructLabel'),
+      prompt: t('chat.starterStructPrompt'),
+      icon: FolderTree,
+      badgeCls: 'bg-blue-50 text-[#4268E8]',
+    },
+    {
+      label: t('chat.starterFeatLabel'),
+      prompt: t('chat.starterFeatPrompt'),
+      icon: Rocket,
+      badgeCls: 'bg-emerald-50 text-emerald-600',
+    },
+    {
+      label: t('chat.starterReviewLabel'),
+      prompt: t('chat.starterReviewPrompt'),
+      icon: GitPullRequest,
+      badgeCls: 'bg-amber-50 text-amber-600',
+    },
+  ]
   const [input, setInput] = useState('')
   const [mentionedFiles, setMentionedFiles] = useState<string[]>([])
   const [selectedSkillId, setSelectedSkillId] = useState('')
@@ -473,10 +478,10 @@ export default function ChatThreadView({
       if (m.role !== 'user') continue
       const next = thread.messages[i + 1]
       const imgNote = m.images?.length ? ` (${m.images.length} image attachment${m.images.length > 1 ? 's' : ''})` : ''
-      const userText = `${(m.content || '').trim()}${imgNote}`.trim() || '（空消息）'
+      const userText = `${(m.content || '').trim()}${imgNote}`.trim() || t('chat.emptyMessage')
       const rawAssistant = next?.role === 'assistant' ? (next.content || next.error || '') : ''
       const assistantText = rawAssistant
-        .replace(/```[\s\S]*?```/g, ' [代码] ')
+        .replace(/```[\s\S]*?```/g, t('chat.codeSnippetTag'))
         .replace(/[#>*_`]/g, '')
         .replace(/\s+/g, ' ')
         .trim()
@@ -566,7 +571,7 @@ export default function ChatThreadView({
         if (typeof reader.result !== 'string') return
         const item: ImageAttachment = {
           id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          name: file.name || '粘贴截图.png',
+          name: file.name || t('chat.pastedImgName'),
           mimeType: file.type || 'image/png',
           dataUrl: reader.result,
         }
@@ -678,7 +683,7 @@ export default function ChatThreadView({
       }
     }
     onSend({
-      text: finalText || '请分析我附加的图片并给出修改建议。',
+      text: finalText || t('chat.analyzeImgPrompt'),
       mentionedFiles,
       images: attachedImages.length > 0 ? attachedImages : undefined,
       skill: activeSkill,
@@ -713,14 +718,14 @@ export default function ChatThreadView({
     <main className="flex-1 min-w-0 overflow-hidden flex flex-col bg-white">
       <div className="h-12 shrink-0 px-3 sm:px-3.5 bg-white flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 relative">
-          <Tooltip content="点击管理对话（重命名 / 置顶 / 分享 / 归档 / 删除）" className="min-w-0 shrink">
+          <Tooltip content={t('chat.manageThreadTip')} className="min-w-0 shrink">
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setTitleMenuOpen((v) => !v) }}
               className="inline-flex items-center gap-1.5 px-2 py-1 -ml-1.5 rounded-lg hover:bg-slate-100 text-[13.5px] font-semibold text-slate-900 min-w-0 max-w-[180px] sm:max-w-[260px] transition"
             >
               <MessageSquare size={14} className="text-slate-500 shrink-0" />
-              <span className="truncate">{thread.title || '新对话'}</span>
+              <span className="truncate">{thread.title || t('sidebar.newThreadTitle')}</span>
               <ChevronDown size={13} className="text-slate-400 shrink-0" />
             </button>
           </Tooltip>
@@ -736,7 +741,7 @@ export default function ChatThreadView({
                   onClick={() => { onRenameThread(); setTitleMenuOpen(false) }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
                 >
-                  <Pencil size={12} /><span>重命名对话</span>
+                  <Pencil size={12} /><span>{t('chat.renameThread')}</span>
                 </button>
               )}
               {onTogglePinThread && (
@@ -746,7 +751,7 @@ export default function ChatThreadView({
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
                 >
                   {thread.pinned ? <PinOff size={12} /> : <Pin size={12} />}
-                  <span>{thread.pinned ? '取消置顶' : '置顶对话'}</span>
+                  <span>{thread.pinned ? t('chat.unpinThread') : t('chat.pinThread')}</span>
                 </button>
               )}
               {onShareThread && (
@@ -755,7 +760,7 @@ export default function ChatThreadView({
                   onClick={() => { onShareThread(); setTitleMenuOpen(false) }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
                 >
-                  <Share2 size={12} /><span>分享 / 导出</span>
+                  <Share2 size={12} /><span>{t('chat.shareExport')}</span>
                 </button>
               )}
               {onArchiveThread && (
@@ -765,7 +770,7 @@ export default function ChatThreadView({
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
                 >
                   {thread.archived ? <ArchiveRestore size={12} /> : <Archive size={12} />}
-                  <span>{thread.archived ? '取消归档' : '归档对话'}</span>
+                  <span>{thread.archived ? t('chat.unarchiveThread') : t('chat.archiveThread')}</span>
                 </button>
               )}
               {onDeleteThread && (
@@ -776,7 +781,7 @@ export default function ChatThreadView({
                     onClick={() => { onDeleteThread(); setTitleMenuOpen(false) }}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-rose-50 text-rose-600 text-left"
                   >
-                    <Trash2 size={12} /><span>删除对话</span>
+                    <Trash2 size={12} /><span>{t('chat.deleteThread')}</span>
                   </button>
                 </>
               )}
@@ -785,14 +790,14 @@ export default function ChatThreadView({
 
           {thread.archived && (
             <span className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-100 text-[10px] text-slate-500 whitespace-nowrap shrink-0">
-              已归档
+              {t('chat.archivedBadge')}
             </span>
           )}
           {thread.messages.length === 0 && repos.length > 1 && onAssignRepo ? (
             <label className="hidden sm:inline-flex items-center gap-1 px-2 h-6 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-mono text-slate-700 min-w-0 max-w-[160px]">
               <FolderGit2 size={11} className="text-slate-400 shrink-0" />
               <select
-                aria-label="选择本对话所属项目"
+                aria-label={t('chat.selectRepoAria')}
                 value={repo?.id ?? ''}
                 onChange={(e) => onAssignRepo(e.target.value)}
                 className="bg-transparent outline-none cursor-pointer pr-1 min-w-0 truncate"
@@ -823,7 +828,7 @@ export default function ChatThreadView({
             const { cost, currency } = computeUsageCost(thread.usageTotal, route.model, prov)
             return (
               <Tooltip
-                content={`输入 ${thread.usageTotal.inputTokens} / 输出 ${thread.usageTotal.outputTokens}（${thread.usageTotal.calls} 次调用${thread.usageTotal.estimated ? '，含局部估算' : ''}）`}
+                content={t('chat.usageTip', { in: thread.usageTotal.inputTokens, out: thread.usageTotal.outputTokens, calls: thread.usageTotal.calls, est: thread.usageTotal.estimated ? t('chat.usageEstSuffix') : '' })}
               >
                 <span className={`${inspectorOpen ? 'hidden 2xl:inline-flex' : 'hidden md:inline-flex'} items-center gap-1 h-6 px-2.5 rounded-full bg-slate-100/80 text-[10.5px] font-mono text-slate-500 whitespace-nowrap shrink-0`}>
                   <Coins size={11} className="text-amber-500 shrink-0" />
@@ -834,25 +839,25 @@ export default function ChatThreadView({
           })()}
 
           {thread.snapshotRef && onRestoreSnapshot && (
-            <Tooltip content={`自动写入前已保存工作区快照 (${thread.snapshotRef.time}) · 点击一键还原`}>
+            <Tooltip content={t('chat.snapshotTip', { time: thread.snapshotRef.time })}>
               <button
                 type="button"
                 onClick={onRestoreSnapshot}
                 className="h-7 px-2.5 rounded-lg border border-amber-200/90 bg-amber-50/90 text-[11px] font-medium text-amber-800 hover:bg-amber-100 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
               >
                 <RotateCcw size={11} />
-                <span>还原快照</span>
+                <span>{t('chat.restoreSnapshot')}</span>
               </button>
             </Tooltip>
           )}
           {!inspectorOpen && (
             <div className="inline-flex items-center h-7 p-0.5 rounded-lg border border-slate-200/90 bg-[#F6F7F9]">
               {onOpenFiles && (
-                <Tooltip content="打开右侧项目文件树（查看 / 搜索 / 引用 / 编辑）">
+                <Tooltip content={t('chat.openFilesTip')}>
                   <button
                     type="button"
                     onClick={onOpenFiles}
-                    aria-label="打开文件树"
+                    aria-label={t('chat.openFilesAria')}
                     className="h-6 px-2 rounded-md text-[11px] font-medium text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-sm inline-flex items-center gap-1 whitespace-nowrap transition-all"
                   >
                     <FolderTree size={12} className="text-slate-500" />
@@ -861,11 +866,11 @@ export default function ChatThreadView({
                 </Tooltip>
               )}
               {onOpenBrowser && (
-                <Tooltip content="打开右侧内置 Browser 预览窗格">
+                <Tooltip content={t('chat.openBrowserTip')}>
                   <button
                     type="button"
                     onClick={onOpenBrowser}
-                    aria-label="打开 Browser 预览"
+                    aria-label={t('chat.openBrowserAria')}
                     className="h-6 px-2 rounded-md text-[11px] font-medium text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-sm inline-flex items-center gap-1 whitespace-nowrap transition-all"
                   >
                     <Globe size={12} className="text-slate-500" />
@@ -873,11 +878,11 @@ export default function ChatThreadView({
                   </button>
                 </Tooltip>
               )}
-              <Tooltip content="打开右侧变更审查台" side="bottom">
+              <Tooltip content={t('chat.openReviewTip')} side="bottom">
                 <button
                   type="button"
                   onClick={onOpenReview ?? onToggleInspector}
-                  aria-label="打开变更审查台"
+                  aria-label={t('chat.openReviewAria')}
                   className="h-6 px-2 sm:px-2.5 rounded-md text-[11px] font-medium text-slate-700 hover:bg-white hover:text-slate-950 hover:shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
                 >
                   <PanelRightOpen size={12} className="text-slate-500" />
@@ -897,7 +902,7 @@ export default function ChatThreadView({
       <div className="relative flex-1 min-h-0 flex flex-col">
         {repo && turnItems.length > 0 && (
           <nav
-            aria-label="对话轮次导航"
+            aria-label={t('chat.turnNavAria')}
             className="absolute left-2 top-1/2 -translate-y-1/2 z-20 hidden sm:flex flex-col items-center gap-0.5 max-h-[60%] overflow-y-auto py-1"
           >
             {turnItems.map((turn) => {
@@ -907,7 +912,7 @@ export default function ChatThreadView({
                 <button
                   key={turn.id}
                   type="button"
-                  aria-label={`跳转到第 ${turn.index} 轮对话`}
+                  aria-label={t('chat.jumpTurnAria', { index: turn.index })}
                   onMouseEnter={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect()
                     const top = Math.max(56, Math.min(rect.top - 16, window.innerHeight - 150))
@@ -973,16 +978,16 @@ export default function ChatThreadView({
                 <FolderPlus size={22} />
               </div>
               <div>
-                <h2 className="text-base font-bold text-slate-900">先选择一个本地项目文件夹</h2>
+                <h2 className="text-base font-bold text-slate-900">{t('chat.emptyRepoTitle')}</h2>
                 <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                  接入项目后，就可以像使用 Codex 一样直接用自然语言让 Agent 搜索源码、改写文件、运行检查并审阅 Diff。
+                  {t('chat.emptyRepoDesc')}
                 </p>
               </div>
               <button
                 onClick={onOpenOnboarding}
                 className="h-9 px-4 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1.5 shadow-sm transition"
               >
-                <FolderPlus size={14} /> 选择本地项目文件夹
+                <FolderPlus size={14} /> {t('chat.emptyRepoBtn')}
               </button>
             </div>
           </div>
@@ -991,9 +996,9 @@ export default function ChatThreadView({
             <div className="space-y-3 text-center">
               <StarArkLogo size={44} className="mx-auto shadow-sm" />
               <div>
-                <h2 className="text-[22px] font-bold text-slate-900 tracking-tight leading-snug">今天想在 {repo.name} 里完成什么？</h2>
+                <h2 className="text-[22px] font-bold text-slate-900 tracking-tight leading-snug">{t('chat.welcomeTitle', { name: repo.name })}</h2>
                 <p className="text-[12.5px] text-slate-500 mt-1">
-                  用自然语言描述你的任务，StarArk 将为你规划、执行并交付结果 · 支持 <kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">@</kbd> 引用文件、<kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">/</kbd> 使用技能
+                  {t('chat.welcomeSubPre')}<kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">@</kbd>{t('chat.welcomeSubMid')}<kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">/</kbd>{t('chat.welcomeSubPost')}
                 </p>
               </div>
             </div>
@@ -1070,7 +1075,7 @@ export default function ChatThreadView({
                       className="px-1.5 py-0.5 rounded hover:bg-slate-100 hover:text-slate-700 inline-flex items-center gap-1"
                     >
                       {copiedMsgId === m.id ? <Check size={10} className="text-emerald-600" /> : <Copy size={10} />}
-                      <span>{copiedMsgId === m.id ? '已复制' : '复制'}</span>
+                      <span>{copiedMsgId === m.id ? t('chat.copied') : t('chat.copy')}</span>
                     </button>
                     {onForkFromMessage && (
                       <button
@@ -1079,7 +1084,7 @@ export default function ChatThreadView({
                         className="px-1.5 py-0.5 rounded hover:bg-slate-100 hover:text-slate-700 inline-flex items-center gap-1"
                       >
                         <GitFork size={10} />
-                        <span>分支到新聊天</span>
+                        <span>{t('chat.forkThread')}</span>
                       </button>
                     )}
                   </div>
@@ -1094,7 +1099,7 @@ export default function ChatThreadView({
                         <div className="min-w-0 flex-1 space-y-1">
                           {m.errorCode && (
                             <span className="inline-block px-1.5 py-0.5 rounded bg-rose-100 border border-rose-200 text-[10px] font-semibold text-rose-800">
-                              {errorCodeMeta[m.errorCode] ?? '上游异常'}
+                              {errorCodeMeta[m.errorCode] ?? t('chat.upstreamErr')}
                             </span>
                           )}
                           <div className="whitespace-pre-wrap break-words leading-relaxed">{m.error}</div>
@@ -1107,7 +1112,7 @@ export default function ChatThreadView({
                             onClick={onRetryLast}
                             className="h-7 px-2.5 rounded-md bg-white border border-rose-200 text-[11px] font-medium text-rose-800 hover:bg-rose-100/70 inline-flex items-center gap-1"
                           >
-                            <RotateCcw size={11} /> 重试上一条指令
+                            <RotateCcw size={11} /> {t('chat.retryLast')}
                           </button>
                         )}
                         <button
@@ -1115,7 +1120,7 @@ export default function ChatThreadView({
                           onClick={onOpenSettings}
                           className="h-7 px-2.5 rounded-md bg-white border border-slate-200 text-[11px] text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
                         >
-                          <Cpu size={11} /> 检查模型/限流配置
+                          <Cpu size={11} /> {t('chat.checkModelCfg')}
                         </button>
                       </div>
                     </div>
@@ -1139,7 +1144,7 @@ export default function ChatThreadView({
                           thread.applied ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}
                       >
-                        {thread.applied ? '已写入工作区' : '待审阅'}
+                        {thread.applied ? t('chat.appliedBadge') : t('chat.pendingReviewBadge')}
                       </span>
                       <button
                         type="button"
@@ -1153,7 +1158,7 @@ export default function ChatThreadView({
                   {m.evidence && m.evidence.length > 0 && <EvidenceBlock evidence={m.evidence} />}
                   {m.unverifiedEdits && (
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-[11px] text-amber-800">
-                      <AlertCircle size={12} /> 本轮修改尚未经过命令实证校验，建议在右侧先跑 Worktree 预演
+                      <AlertCircle size={12} /> {t('chat.unverifiedWarn')}
                     </div>
                   )}
                   {m.usage && (m.usage.inputTokens > 0 || m.usage.outputTokens > 0) && (() => {
@@ -1163,7 +1168,14 @@ export default function ChatThreadView({
                       <div className="text-[10.5px] font-mono text-slate-400 flex items-start gap-1.5 pt-0.5 min-w-0">
                         <Coins size={11} className="text-amber-500 shrink-0 mt-0.5" />
                         <span className="flex-1 min-w-0 break-words">
-                          本轮 {m.usage.estimated ? '估算 ~' : ''}{formatTokenCount(tot)} tokens（入 {formatTokenCount(m.usage.inputTokens)} / 出 {formatTokenCount(m.usage.outputTokens)} · {m.usage.calls} 次调用 · 约 {formatCost(cost, currency)}）
+                          {t('chat.turnUsage', {
+                            est: m.usage.estimated ? t('chat.estPrefix') : '',
+                            tot: formatTokenCount(tot),
+                            in: formatTokenCount(m.usage.inputTokens),
+                            out: formatTokenCount(m.usage.outputTokens),
+                            calls: m.usage.calls,
+                            cost: formatCost(cost, currency),
+                          })}
                         </span>
                       </div>
                     )
@@ -1171,17 +1183,17 @@ export default function ChatThreadView({
                   <div className="flex items-center gap-2 pt-0.5 text-[11px] text-slate-500 flex-wrap">
                     {m.intentMode && (
                       <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
-                        {m.intentMode === 'qa' ? '纯问答' : m.intentMode === 'readonly' ? '只读分析' : '工程执行'}
+                        {m.intentMode === 'qa' ? t('chat.modeQa') : m.intentMode === 'readonly' ? t('chat.modeReadonly') : t('chat.modeCoding')}
                       </span>
                     )}
                     {(m.intentMode === 'qa' || m.intentMode === 'readonly') && onSwitchToCodingMode && (
                       <button
                         type="button"
                         onClick={onSwitchToCodingMode}
-                        title="以工程执行模式重新处理该请求（可分析并修改代码）"
+                        title={t('chat.switchCodingTip')}
                         className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10.5px] font-medium"
                       >
-                        转为工程执行
+                        {t('chat.switchCodingBtn')}
                       </button>
                     )}
                     <button
@@ -1190,7 +1202,7 @@ export default function ChatThreadView({
                       className="px-1.5 py-0.5 rounded hover:bg-slate-100 hover:text-slate-700 inline-flex items-center gap-1 transition"
                     >
                       {copiedMsgId === m.id ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
-                      <span>{copiedMsgId === m.id ? '已复制' : '复制'}</span>
+                      <span>{copiedMsgId === m.id ? t('chat.copied') : t('chat.copy')}</span>
                     </button>
                     {onForkFromMessage && (
                       <button
@@ -1199,7 +1211,7 @@ export default function ChatThreadView({
                         className="px-1.5 py-0.5 rounded hover:bg-slate-100 hover:text-slate-700 inline-flex items-center gap-1 transition"
                       >
                         <GitFork size={11} />
-                        <span>分支到新聊天</span>
+                        <span>{t('chat.forkThread')}</span>
                       </button>
                     )}
                   </div>
@@ -1223,19 +1235,19 @@ export default function ChatThreadView({
                           onClick={() => onKillCommand(runningCmd.runId!)}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-medium shrink-0"
                         >
-                          <Square size={10} /> 停止命令
+                          <Square size={10} /> {t('chat.stopCmd')}
                         </button>
                       )}
                     </div>
                     <pre className="p-2.5 max-h-44 overflow-y-auto font-mono text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap break-all">
-                      {runningCmd.output || '正在等待命令输出…'}
+                      {runningCmd.output || t('chat.waitingCmdOut')}
                     </pre>
                   </div>
                 )}
                 {liveTraces.length === 0 && (
                   <div className="inline-flex items-center gap-2 text-xs text-slate-500">
                     <Loader2 size={13} className="animate-spin text-blue-600" />
-                    <span>Agent 正在思考下一步动作…</span>
+                    <span>{t('chat.thinkingNext')}</span>
                   </div>
                 )}
               </div>
@@ -1246,17 +1258,17 @@ export default function ChatThreadView({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
                     <Compass size={14} className="text-blue-600 shrink-0" />
-                    <span>动手前目标对齐（只读确认中）</span>
+                    <span>{t('chat.alignTitle')}</span>
                   </div>
-                  <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">1 问 1 答</span>
+                  <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">{t('chat.alignBadge')}</span>
                 </div>
                 <div className="rounded-lg border border-blue-200/70 bg-white px-3 py-2 text-xs text-slate-700 leading-relaxed">
-                  <span className="text-[11px] font-semibold text-blue-700 block mb-0.5">Agent 复述的理解：</span>
+                  <span className="text-[11px] font-semibold text-blue-700 block mb-0.5">{t('chat.alignRestated')}</span>
                   {thread.pendingAlignment.restatedGoal}
                 </div>
                 {thread.pendingAlignment.todos && thread.pendingAlignment.todos.length > 0 && (
                   <div className="rounded-lg border border-blue-200/70 bg-white px-3 py-2 space-y-1.5">
-                    <div className="text-[11px] font-semibold text-blue-800">拟定执行 To-Do 清单（可勾选调整）：</div>
+                    <div className="text-[11px] font-semibold text-blue-800">{t('chat.alignTodos')}</div>
                     <div className="space-y-1">
                       {thread.pendingAlignment.todos.map((td) => {
                         const isChecked = checkedTodoIds[td.id] ?? td.checked
@@ -1301,7 +1313,7 @@ export default function ChatThreadView({
                         onResolveAlignment(txt, false)
                       }
                     }}
-                    placeholder="或输入补充说明（回车继续对齐）..."
+                    placeholder={t('chat.alignCustomPlaceholder')}
                     className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs outline-none focus:border-slate-900"
                   />
                   <button
@@ -1311,14 +1323,14 @@ export default function ChatThreadView({
                       const selectedTodos = todos
                         .filter((td) => checkedTodoIds[td.id] ?? td.checked)
                         .map((td) => td.text)
-                      const todoNote = selectedTodos.length > 0 ? `\n确认执行 To-Do：\n${selectedTodos.map((t, idx) => `${idx + 1}. ${t}`).join('\n')}` : ''
+                      const todoNote = selectedTodos.length > 0 ? `${t('chat.alignConfirmPrefix')}${selectedTodos.map((td, idx) => `${idx + 1}. ${td}`).join('\n')}` : ''
                       const txt = `${alignCustom.trim()}${todoNote}`.trim()
                       setAlignCustom('')
                       onResolveAlignment(txt, true)
                     }}
                     className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
                   >
-                    <Check size={12} /> 确认 To-Do，开始动手
+                    <Check size={12} /> {t('chat.alignConfirmBtn')}
                   </button>
                 </div>
               </div>
@@ -1329,7 +1341,7 @@ export default function ChatThreadView({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
                     <Sparkles size={14} className="text-blue-600 shrink-0" />
-                    <span>检测到上次任务在执行中途中断（已保存 {thread.activeRunCheckpoint.traces.length} 步进度断点）</span>
+                    <span>{t('chat.checkpointDetected', { count: thread.activeRunCheckpoint.traces.length })}</span>
                   </div>
                   <span className="text-[10.5px] font-mono text-blue-700">{thread.activeRunCheckpoint.updatedAt}</span>
                 </div>
@@ -1343,7 +1355,7 @@ export default function ChatThreadView({
                       onClick={onDiscardCheckpoint}
                       className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-600 hover:bg-slate-50"
                     >
-                      放弃断点
+                      {t('chat.discardCheckpoint')}
                     </button>
                   )}
                   <button
@@ -1351,7 +1363,7 @@ export default function ChatThreadView({
                     onClick={onResumeCheckpoint}
                     className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] transition"
                   >
-                    从断点继续执行 →
+                    {t('chat.resumeCheckpoint')}
                   </button>
                 </div>
               </div>
@@ -1362,9 +1374,9 @@ export default function ChatThreadView({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
                     <Terminal size={14} className="text-amber-600 shrink-0" />
-                    <span>Agent 请求执行本地命令（安全分级确认）</span>
+                    <span>{t('chat.pendingCmdTitle')}</span>
                   </div>
-                  <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待授权</span>
+                  <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{t('chat.pendingCmdBadge')}</span>
                 </div>
                 <div className="rounded-lg bg-slate-900 text-slate-100 px-3 py-2 text-xs font-mono overflow-x-auto">
                   {thread.pendingCommand.command}
@@ -1376,14 +1388,14 @@ export default function ChatThreadView({
                     onClick={() => onResolveCommand(false)}
                     className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50"
                   >
-                    拒绝执行
+                    {t('chat.denyCmd')}
                   </button>
                   <button
                     type="button"
                     onClick={() => onResolveCommand(true)}
                     className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] transition"
                   >
-                    允许执行并继续
+                    {t('chat.allowCmd')}
                   </button>
                 </div>
               </div>
@@ -1400,7 +1412,7 @@ export default function ChatThreadView({
             <div className="mb-2 rounded-xl border border-slate-200 bg-[#FBFBFC] p-3.5 space-y-2 shadow-sm fade-up">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
-                  <Wand2 size={13} className="text-blue-600" /> 专业术语润色建议
+                  <Wand2 size={13} className="text-blue-600" /> {t('chat.enhanceTitle')}
                 </span>
                 <button type="button" onClick={() => setTermPreview(null)} className="text-slate-400 hover:text-slate-700">
                   <X size={13} />
@@ -1433,7 +1445,7 @@ export default function ChatThreadView({
                       }}
                       className="h-7 px-3 rounded-md bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] transition"
                     >
-                      采纳并填入输入框
+                      {t('chat.adoptEnhance')}
                     </button>
                   </div>
                 </>
@@ -1447,7 +1459,7 @@ export default function ChatThreadView({
             <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-slate-200 bg-white shadow-xl p-1.5 max-h-56 overflow-y-auto z-40 fade-up">
               {picker === 'slash' ? (
                 filteredSkills.length === 0 ? (
-                  <div className="px-3 py-2 text-xs text-slate-400">没有匹配的技能模板</div>
+                  <div className="px-3 py-2 text-xs text-slate-400">{t('chat.noMatchingSkills')}</div>
                 ) : (
                   filteredSkills.map((sk) => (
                     <button
@@ -1460,12 +1472,12 @@ export default function ChatThreadView({
                         <div className="text-xs font-semibold text-slate-900">/{sk.name}</div>
                         <div className="text-[11px] text-slate-500 truncate">{sk.constraints || sk.desc}</div>
                       </div>
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">最多 {sk.maxFiles} 文件</span>
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">{t('chat.maxFilesShort', { count: sk.maxFiles })}</span>
                     </button>
                   ))
                 )
               ) : filteredFiles.length === 0 ? (
-                <div className="px-3 py-2 text-xs text-slate-400">未匹配到项目文件</div>
+                <div className="px-3 py-2 text-xs text-slate-400">{t('chat.noMatchingFiles')}</div>
               ) : (
                 filteredFiles.map((f) => (
                   <button
@@ -1501,7 +1513,7 @@ export default function ChatThreadView({
                     {changedOpen ? <ChevronDown size={12} className="text-slate-400 shrink-0" /> : <ChevronRight size={12} className="text-slate-400 shrink-0" />}
                     <FileDiff size={12} className="text-blue-600 shrink-0" />
                     <span className="font-semibold text-slate-800">Changed</span>
-                    <span className="font-mono text-[11px] text-slate-500">{thread.files.length} 文件</span>
+                    <span className="font-mono text-[11px] text-slate-500">{t('chat.fileCount', { count: thread.files.length })}</span>
                     <span className="font-mono text-[11px] text-emerald-600">+{totals.add}</span>
                     <span className="font-mono text-[11px] text-rose-600">-{totals.del}</span>
                     <span
@@ -1513,11 +1525,11 @@ export default function ChatThreadView({
                           : 'bg-amber-50 text-amber-800'
                       }`}
                     >
-                      {thread.applied ? (thread.verified ? '已验证' : '已写入') : '待 Review'}
+                      {thread.applied ? (thread.verified ? t('chat.statusVerified') : t('chat.statusWritten')) : t('chat.statusPendingReview')}
                     </span>
                     {concurrentConflicts.length > 0 && !thread.applied && (
                       <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 whitespace-nowrap">
-                        <AlertTriangle size={10} /> 并发重叠
+                        <AlertTriangle size={10} /> {t('chat.concurrentOverlap')}
                       </span>
                     )}
                   </button>
@@ -1530,7 +1542,7 @@ export default function ChatThreadView({
                         : 'bg-[#4268E8] text-white hover:bg-[#3557D0]'
                     }`}
                   >
-                    <span>{inspectorOpen ? '收起' : 'Review →'}</span>
+                    <span>{inspectorOpen ? t('chat.collapse') : 'Review →'}</span>
                   </button>
                 </div>
                 {changedOpen && (
@@ -1548,9 +1560,9 @@ export default function ChatThreadView({
                           <span className="font-mono text-slate-700 truncate min-w-0 flex-1">{f.file}</span>
                           <span className="flex items-center gap-2 shrink-0 font-mono">
                             {conflict && (
-                              <Tooltip content={`另一对话「${conflict.threadTitle}」也在修改此文件`}>
+                              <Tooltip content={t('chat.conflictFileTip', { title: conflict.threadTitle })}>
                                 <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1 rounded">
-                                  冲突预警
+                                  {t('chat.conflictBadge')}
                                 </span>
                               </Tooltip>
                             )}
@@ -1571,7 +1583,7 @@ export default function ChatThreadView({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
                   <Gauge size={13} className="text-blue-600" />
-                  <span>上下文窗口用量 · {formatTokenCount(ctxStats.totalTokens)} / {formatTokenCount(ctxStats.maxTokens)} ({ctxStats.percent}%)</span>
+                  <span>{t('chat.ctxHeader', { used: formatTokenCount(ctxStats.totalTokens), max: formatTokenCount(ctxStats.maxTokens), pct: ctxStats.percent })}</span>
                 </div>
                 <button type="button" onClick={() => setCtxMenuOpen(false)} className="text-slate-400 hover:text-slate-700">
                   <X size={13} />
@@ -1585,21 +1597,21 @@ export default function ChatThreadView({
               </div>
               <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-600">
                 <div className="rounded-lg bg-[#FBFBFC] border border-slate-100 px-2.5 py-1.5">
-                  <div className="text-slate-400 text-[10px]">系统与技能</div>
+                  <div className="text-slate-400 text-[10px]">{t('chat.ctxSystem')}</div>
                   <div className="font-mono font-semibold text-slate-800">{formatTokenCount(ctxStats.systemTokens)}</div>
                 </div>
                 <div className="rounded-lg bg-[#FBFBFC] border border-slate-100 px-2.5 py-1.5">
-                  <div className="text-slate-400 text-[10px]">历史对话</div>
+                  <div className="text-slate-400 text-[10px]">{t('chat.ctxHistory')}</div>
                   <div className="font-mono font-semibold text-slate-800">{formatTokenCount(ctxStats.historyTokens)}</div>
                 </div>
                 <div className="rounded-lg bg-[#FBFBFC] border border-slate-100 px-2.5 py-1.5">
-                  <div className="text-slate-400 text-[10px]">草稿与 @引用</div>
+                  <div className="text-slate-400 text-[10px]">{t('chat.ctxDraft')}</div>
                   <div className="font-mono font-semibold text-slate-800">{formatTokenCount(ctxStats.draftTokens)}</div>
                 </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
                 <span className="text-emerald-700">
-                  ✓ 已启用自动压缩（执行中超过 72% 将自动折叠早期工具输出{ctxStats.compactedTurns > 0 ? `，已压缩 ${ctxStats.compactedTurns} 处` : ''}）
+                  {t('chat.ctxAutoCompact', { compacted: ctxStats.compactedTurns > 0 ? t('chat.ctxCompactedSuffix', { count: ctxStats.compactedTurns }) : '' })}
                 </span>
                 <div className="flex items-center gap-1.5 ml-auto">
                   {onCompactContext && thread.messages.length > 2 && (
@@ -1608,7 +1620,7 @@ export default function ChatThreadView({
                       onClick={() => { onCompactContext(); setCtxMenuOpen(false) }}
                       className="h-7 px-2.5 rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                     >
-                      立即精简历史
+                      {t('chat.ctxCompactNow')}
                     </button>
                   )}
                   {onHandoverNewThread && thread.messages.length > 0 && (
@@ -1617,7 +1629,7 @@ export default function ChatThreadView({
                       onClick={() => { onHandoverNewThread(); setCtxMenuOpen(false) }}
                       className="h-7 px-2.5 rounded-md bg-[#4268E8] text-white hover:bg-[#3557D0] transition"
                     >
-                      携带摘要开新对话 →
+                      {t('chat.ctxHandover')}
                     </button>
                   )}
                 </div>
@@ -1661,14 +1673,14 @@ export default function ChatThreadView({
               <div className="px-3.5 py-1.5 bg-amber-50/75 border-b border-amber-100/90 text-[11px] text-amber-800/90 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 min-w-0 truncate">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                  <span className="truncate">正在直改工作台源码：若触发热重载，断点续传会自动接续任务</span>
+                  <span className="truncate">{t('chat.selfEditBanner')}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => onChangeWriteMode('patch')}
                   className="shrink-0 text-[10.5px] font-medium text-amber-900 hover:underline whitespace-nowrap"
                 >
-                  切回请求批准
+                  {t('chat.switchBackAsk')}
                 </button>
               </div>
             )}
@@ -1684,14 +1696,14 @@ export default function ChatThreadView({
                 {thread.alignFirst && onToggleAlignFirst && (
                   <span className="inline-flex items-center gap-1.5 h-6 pl-2.5 pr-1.5 rounded-full bg-[#EEF2FF]/80 border border-[#C7D2FE]/80 text-[11px] font-medium text-[#4268E8]">
                     <Compass size={10} className="shrink-0" />
-                    <span>先对齐</span>
+                    <span>{t('chat.alignPill')}</span>
                     <button type="button" onClick={onToggleAlignFirst} className="w-3.5 h-3.5 rounded-full hover:bg-blue-200/60 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 )}
                 {thread.multiAgent && onToggleMultiAgent && (
                   <span className="inline-flex items-center gap-1.5 h-6 pl-2.5 pr-1.5 rounded-full bg-[#EEF2FF]/80 border border-[#C7D2FE]/80 text-[11px] font-medium text-[#4268E8]">
                     <Users size={10} className="shrink-0" />
-                    <span>多 Agent 加速</span>
+                    <span>{t('chat.toolMultiAgent')}</span>
                     <button type="button" onClick={onToggleMultiAgent} className="w-3.5 h-3.5 rounded-full hover:bg-blue-200/60 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 )}
@@ -1704,14 +1716,14 @@ export default function ChatThreadView({
                     }`}
                   >
                     <Shield size={10} className="shrink-0" />
-                    <span>Worktree 隔离</span>
-                    <button type="button" onClick={onToggleWorktreeIsolated} aria-label="关闭 Worktree 隔离" className="w-3.5 h-3.5 rounded-full hover:bg-slate-200/70 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
+                    <span>{t('chat.toolWorktree')}</span>
+                    <button type="button" onClick={onToggleWorktreeIsolated} aria-label={t('chat.closeWorktreeAria')} className="w-3.5 h-3.5 rounded-full hover:bg-slate-200/70 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 )}
                 {mentionedFiles.map((f) => (
                   <span key={f} className="inline-flex items-center gap-1.5 h-6 pl-2.5 pr-1.5 rounded-full bg-slate-100/90 border border-slate-200/70 text-[11px] font-mono text-slate-700">
                     <span>@{f}</span>
-                    <button type="button" onClick={() => setMentionedFiles((p) => p.filter((x) => x !== f))} aria-label={`移除文件 ${f}`} className="w-3.5 h-3.5 rounded-full hover:bg-slate-200/80 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
+                    <button type="button" onClick={() => setMentionedFiles((p) => p.filter((x) => x !== f))} aria-label={t('chat.removeFileAria', { file: f })} className="w-3.5 h-3.5 rounded-full hover:bg-slate-200/80 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 ))}
               </div>
@@ -1727,7 +1739,7 @@ export default function ChatThreadView({
                     <button
                       type="button"
                       onClick={() => setAttachedImages((prev) => prev.filter((x) => x.id !== im.id))}
-                      aria-label="移除图片"
+                      aria-label={t('chat.removeImgAria')}
                       className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/80 text-white grid place-items-center opacity-0 group-hover:opacity-100 transition"
                     >
                       <X size={10} />
@@ -1770,8 +1782,8 @@ export default function ChatThreadView({
               disabled={!repo}
               placeholder={
                 repo
-                  ? '输入需求或报错（@ 引用文件，/ 唤起技能，Ctrl+V 贴图）...'
-                  : '请先接入本地项目文件夹...'
+                  ? t('chat.placeholder')
+                  : t('chat.placeholderNoRepo')
               }
               className="w-full min-h-[60px] px-3.5 pt-3 pb-2 bg-transparent outline-none text-[13px] leading-relaxed resize-none placeholder:text-slate-400"
             />
@@ -1779,12 +1791,12 @@ export default function ChatThreadView({
             <div className="px-3 pb-2.5 flex items-end justify-between gap-2 relative">
               <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                 <div className="relative">
-                  <Tooltip content="引用文件 / 技能 / 术语润色 / 协作模式" side="top">
+                  <Tooltip content={t('chat.toolsMenuTip')} side="top">
                     <button
                       type="button"
                       disabled={!repo}
                       onClick={(e) => { e.stopPropagation(); setToolsMenuOpen((v) => !v) }}
-                      aria-label="工具与模式菜单"
+                      aria-label={t('chat.toolsMenuAria')}
                       className="w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 grid place-items-center transition disabled:opacity-40"
                     >
                       <Plus size={15} />
@@ -1802,7 +1814,7 @@ export default function ChatThreadView({
                         className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors"
                       >
                         <AtSign size={14} className="text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
-                        <span className="flex-1">引用项目文件</span>
+                        <span className="flex-1">{t('chat.toolMentionFile')}</span>
                         <kbd className="px-1.5 py-0.5 rounded bg-slate-100/80 border border-slate-200/70 text-[10px] font-mono text-slate-400">@</kbd>
                       </button>
                       <button
@@ -1812,7 +1824,7 @@ export default function ChatThreadView({
                         className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
                       >
                         <Slash size={14} className="text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
-                        <span className="flex-1">套用技能模板</span>
+                        <span className="flex-1">{t('chat.toolUseSkill')}</span>
                         <kbd className="px-1.5 py-0.5 rounded bg-slate-100/80 border border-slate-200/70 text-[10px] font-mono text-slate-400">/</kbd>
                       </button>
                       <button
@@ -1821,7 +1833,7 @@ export default function ChatThreadView({
                         className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors"
                       >
                         <ImagePlus size={14} className="text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
-                        <span className="flex-1">上传图片 / 粘贴截图</span>
+                        <span className="flex-1">{t('chat.toolUploadImage')}</span>
                         <kbd className="px-1.5 py-0.5 rounded bg-slate-100/80 border border-slate-200/70 text-[10px] font-mono text-slate-400">{formatShortcutLabel('Mod+V')}</kbd>
                       </button>
                       <button
@@ -1831,7 +1843,7 @@ export default function ChatThreadView({
                         className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
                       >
                         {enhancing ? <Loader2 size={14} className="animate-spin text-[#4268E8] shrink-0" /> : <Wand2 size={14} className="text-slate-400 group-hover:text-[#4268E8] transition-colors shrink-0" />}
-                        <span>专业术语润色</span>
+                        <span>{t('chat.toolPolish')}</span>
                       </button>
                       <div className="my-1.5 mx-2 border-t border-slate-100" />
                       {onToggleAlignFirst && (
@@ -1842,7 +1854,7 @@ export default function ChatThreadView({
                         >
                           <span className="inline-flex items-center gap-2.5">
                             <Compass size={14} className={`shrink-0 transition-colors ${thread.alignFirst ? 'text-[#4268E8]' : 'text-slate-400 group-hover:text-slate-600'}`} />
-                            <span className={thread.alignFirst ? 'text-slate-900' : ''}>先对齐再动手</span>
+                            <span className={thread.alignFirst ? 'text-slate-900' : ''}>{t('chat.toolAlignFirst')}</span>
                           </span>
                           {thread.alignFirst && <Check size={14} className="text-[#4268E8] shrink-0" />}
                         </button>
@@ -1855,7 +1867,7 @@ export default function ChatThreadView({
                         >
                           <span className="inline-flex items-center gap-2.5">
                             <Users size={14} className={`shrink-0 transition-colors ${thread.multiAgent ? 'text-[#4268E8]' : 'text-slate-400 group-hover:text-slate-600'}`} />
-                            <span className={thread.multiAgent ? 'text-slate-900' : ''}>多 Agent 加速</span>
+                            <span className={thread.multiAgent ? 'text-slate-900' : ''}>{t('chat.toolMultiAgent')}</span>
                           </span>
                           {thread.multiAgent && <Check size={14} className="text-[#4268E8] shrink-0" />}
                         </button>
@@ -1868,7 +1880,7 @@ export default function ChatThreadView({
                         >
                           <span className="inline-flex items-center gap-2.5">
                             <Shield size={14} className={`shrink-0 transition-colors ${thread.worktreeIsolated || thread.worktreePath ? 'text-[#4268E8]' : 'text-slate-400 group-hover:text-slate-600'}`} />
-                            <span className={thread.worktreeIsolated || thread.worktreePath ? 'text-slate-900' : ''}>Worktree 隔离</span>
+                            <span className={thread.worktreeIsolated || thread.worktreePath ? 'text-slate-900' : ''}>{t('chat.toolWorktree')}</span>
                           </span>
                           {(thread.worktreeIsolated || thread.worktreePath) && <Check size={14} className="text-[#4268E8] shrink-0" />}
                         </button>
@@ -1879,18 +1891,18 @@ export default function ChatThreadView({
 
                 <div className="relative">
                   <Tooltip
-                    content={`操作权限：${
-                      thread.writeMode === 'auto'
-                        ? '完全访问权限'
+                    content={t('chat.approvalTip', {
+                      label: thread.writeMode === 'auto'
+                        ? t('chat.approvalAuto')
                         : thread.writeMode === 'smart'
-                          ? '帮我批准'
-                          : '请求批准'
-                    }（点击切换）`}
+                          ? t('chat.approvalSmart')
+                          : t('chat.approvalAsk'),
+                    })}
                     side="top"
                   >
                     <button
                       type="button"
-                      aria-label="切换 Agent 操作审批权限"
+                      aria-label={t('chat.approvalAria')}
                       onClick={(e) => {
                         e.stopPropagation()
                         setApprovalMenuOpen((v) => !v)
@@ -1921,7 +1933,7 @@ export default function ChatThreadView({
                       className="absolute bottom-9 left-0 z-40 w-[348px] max-w-[calc(100vw-32px)] rounded-2xl border border-slate-200/80 bg-white shadow-[0_12px_36px_-8px_rgba(15,23,42,0.14)] overflow-hidden fade-up"
                     >
                       <div className="px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
-                        <span className="text-[12px] font-normal text-slate-400">应如何批准 Agent 操作？</span>
+                        <span className="text-[12px] font-normal text-slate-400">{t('chat.approvalHeader')}</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -1930,27 +1942,27 @@ export default function ChatThreadView({
                           }}
                           className="text-[11.5px] text-slate-400 hover:text-slate-700 underline underline-offset-2 transition-colors"
                         >
-                          了解更多
+                          {t('chat.learnMore')}
                         </button>
                       </div>
                       <div className="px-1.5 pb-2 space-y-0.5">
                         {([
                           {
                             mode: 'patch' as const,
-                            title: '请求批准',
-                            desc: '编辑代码与执行风险操作时始终询问',
+                            title: t('chat.approvalAsk'),
+                            desc: t('chat.approvalAskDesc'),
                             danger: false,
                           },
                           {
                             mode: 'smart' as const,
-                            title: '帮我批准',
-                            desc: '常规修改自动落盘，仅对风险操作请求批准',
+                            title: t('chat.approvalSmart'),
+                            desc: t('chat.approvalSmartDesc'),
                             danger: false,
                           },
                           {
                             mode: 'auto' as const,
-                            title: '完全访问权限',
-                            desc: '自动写入并直接执行命令（保留快照可回滚）',
+                            title: t('chat.approvalAuto'),
+                            desc: t('chat.approvalAutoDesc'),
                             danger: true,
                           },
                         ]).map((opt) => {
@@ -1993,11 +2005,11 @@ export default function ChatThreadView({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                <Tooltip content={`上下文用量 ${formatTokenCount(ctxStats.totalTokens)} / ${formatTokenCount(ctxStats.maxTokens)} (${ctxStats.percent}%) · 点击查看详情或压缩`} side="top">
+                <Tooltip content={t('chat.ctxBadgeTip', { used: formatTokenCount(ctxStats.totalTokens), max: formatTokenCount(ctxStats.maxTokens), pct: ctxStats.percent })} side="top">
                   <button
                     type="button"
                     onClick={() => setCtxMenuOpen((v) => !v)}
-                    aria-label="上下文用量"
+                    aria-label={t('chat.ctxBadgeAria')}
                     className="w-7 h-7 rounded-lg hover:bg-slate-100 grid place-items-center shrink-0 transition"
                   >
                     <span
@@ -2012,7 +2024,7 @@ export default function ChatThreadView({
                 </Tooltip>
 
                 <div className="relative min-w-0 max-w-full">
-                  <Tooltip content="切换主力模型与推理强度" side="top">
+                  <Tooltip content={t('chat.switchModelTip')} side="top">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -2027,10 +2039,10 @@ export default function ChatThreadView({
                           : 'text-amber-700 hover:bg-amber-50'
                       }`}
                     >
-                      <span className="font-mono truncate uppercase">{modelReady ? route.model : '配置模型'}</span>
+                      <span className="font-mono truncate uppercase">{modelReady ? route.model : t('chat.configModel')}</span>
                       {modelReady && (
                         <span className="text-[10.5px] text-slate-400 shrink-0">
-                          · {route.strength === 'low' ? '低' : route.strength === 'high' ? '高' : route.strength === 'max' ? '极高' : '中'}
+                          · {route.strength === 'low' ? t('chat.strengthLow') : route.strength === 'high' ? t('chat.strengthHigh') : route.strength === 'max' ? t('chat.strengthMax') : t('chat.strengthMedium')}
                         </span>
                       )}
                       <ChevronDown size={11} className="text-slate-400 shrink-0" />
@@ -2045,10 +2057,10 @@ export default function ChatThreadView({
                       <div className="px-3 py-2.5 border-b border-slate-100 bg-slate-50/70 space-y-2">
                         {(() => {
                           const steps = [
-                            { v: 'low', l: '低', barColor: '#38BDF8' },
-                            { v: 'medium', l: '中', barColor: '#0088FF' },
-                            { v: 'high', l: '高', barColor: '#6366F1' },
-                            { v: 'max', l: '极高', barColor: '#7C3AED' },
+                            { v: 'low', l: t('chat.effortLow'), barColor: '#38BDF8' },
+                            { v: 'medium', l: t('chat.effortMedium'), barColor: '#0088FF' },
+                            { v: 'high', l: t('chat.effortHigh'), barColor: '#6366F1' },
+                            { v: 'max', l: t('chat.effortMax'), barColor: '#7C3AED' },
                           ] as const
                           const activeIdx = Math.max(0, steps.findIndex((s) => s.v === (route.strength || 'medium')))
                           const activeStep = steps[activeIdx] ?? steps[1]
@@ -2068,13 +2080,13 @@ export default function ChatThreadView({
                           return (
                             <>
                               <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
-                                <span>推理强度 · {activeLabel}</span>
-                                <span className="font-normal text-[10px] text-slate-400">作用于主力编码阶段</span>
+                                <span>{t('chat.reasoningStrength')} · {activeLabel}</span>
+                                <span className="font-normal text-[10px] text-slate-400">{t('chat.reasoningScope')}</span>
                               </div>
                               <div
                                 role="slider"
                                 tabIndex={0}
-                                aria-label="推理强度"
+                                aria-label={t('chat.effortAria')}
                                 aria-valuemin={0}
                                 aria-valuemax={steps.length - 1}
                                 aria-valuenow={activeIdx}
@@ -2142,7 +2154,7 @@ export default function ChatThreadView({
                           type="text"
                           value={modelSearch}
                           onChange={(e) => setModelSearch(e.target.value)}
-                          placeholder="筛选已启用模型..."
+                          placeholder={t('chat.filterModels')}
                           className="w-full h-7 px-2 rounded-md border border-slate-200 bg-[#FBFBFC] text-[11px] outline-none focus:border-slate-400"
                         />
                       </div>
@@ -2154,7 +2166,7 @@ export default function ChatThreadView({
                           if (enabled.length === 0) {
                             return (
                               <div className="py-4 text-center text-[11px] text-slate-400">
-                                尚未配置可用模型，请前往设置中心添加
+                                {t('chat.noModelConfigured')}
                               </div>
                             )
                           }
@@ -2164,7 +2176,7 @@ export default function ChatThreadView({
                             return (
                               <div key={p.id} className="space-y-0.5">
                                 <div className="px-2 py-0.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wide">
-                                  {p.name}
+                                  {getProviderDisplayName(p, t)}
                                 </div>
                                 {matched.map((m) => {
                                   const active = route.providerId === p.id && route.model === m
@@ -2203,7 +2215,7 @@ export default function ChatThreadView({
                         >
                           <span className="flex items-center gap-2">
                             <Settings size={12} className="text-slate-400 group-hover:text-[#4268E8] transition-colors shrink-0" />
-                            <span>管理供应商与 API Key</span>
+                            <span>{t('chat.manageProviders')}</span>
                           </span>
                           <ChevronRight size={13} className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all shrink-0" />
                         </button>
@@ -2215,10 +2227,10 @@ export default function ChatThreadView({
                   const estIn = ctxStats.totalTokens + (thread.multiAgent ? 1800 : 0)
                   const { cost, currency } = computeUsageCost({ inputTokens: estIn, outputTokens: 800 }, route.model, prov)
                   return (
-                    <Tooltip content={`发前预估：本轮约输入 ${formatTokenCount(estIn)} tokens${thread.multiAgent ? '（含多 Agent 勘察）' : ''}，预估单步参考 ${formatCost(cost, currency)}`} side="top">
+                    <Tooltip content={t('chat.preEstTip', { tokens: formatTokenCount(estIn), multi: thread.multiAgent ? t('chat.preEstMultiSuffix') : '', cost: formatCost(cost, currency) })} side="top">
                       <span className="hidden sm:inline-flex items-center gap-1 text-[10.5px] font-mono text-slate-400 whitespace-nowrap">
                         <Coins size={10} className="text-amber-500" />
-                        <span>预估 ~{formatTokenCount(estIn)}</span>
+                        <span>{t('chat.preEstLabel', { tokens: formatTokenCount(estIn) })}</span>
                       </span>
                     </Tooltip>
                   )
@@ -2227,7 +2239,7 @@ export default function ChatThreadView({
                   <button
                     type="button"
                     onClick={onCancel}
-                    aria-label="停止生成"
+                    aria-label={t('chat.stopAria')}
                     className="w-8 h-8 rounded-full bg-rose-600 text-white hover:bg-rose-700 grid place-items-center shrink-0 transition"
                   >
                     <Square size={11} fill="currentColor" />
@@ -2235,7 +2247,7 @@ export default function ChatThreadView({
                 ) : (
                   <button
                     type="button"
-                    aria-label={enhancing ? '自动润色中' : '发送'}
+                    aria-label={enhancing ? t('chat.enhancingAria') : t('chat.sendAria')}
                     disabled={!repo || !modelReady || enhancing || (!input.trim() && attachedImages.length === 0)}
                     onClick={() => void submit()}
                     className="w-8 h-8 rounded-full bg-[#4268E8] text-white hover:bg-[#3557D0] shadow-xs grid place-items-center shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition"

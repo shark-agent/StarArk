@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, ArrowRight, CheckCircle2, FlaskConical, Loader2, Check, Sparkles, Undo2, GitCommitHorizontal, Trash2 } from 'lucide-react'
 import type { ApprovalData, Phase } from '../types/agent'
 import type { SandboxState } from '../App'
+import { useI18n } from '../i18n'
 
 interface Props {
   data: ApprovalData
@@ -48,6 +49,7 @@ export default function ApprovalCard({
   onDiscard,
   onCommit,
 }: Props) {
+  const { t } = useI18n()
   const done = phase === 'executed'
   const busy = sandbox === 'running'
   const [commitMsg, setCommitMsg] = useState(defaultCommitMsg)
@@ -88,17 +90,17 @@ export default function ApprovalCard({
     <section className={`rounded-xl border px-5 py-4 transition-colors ${done ? 'bg-emerald-50/60 border-emerald-300' : 'bg-[#FFF8E6] border-amber-300'}`}>
       <div className="flex items-center gap-2 flex-wrap">
         {done ? <CheckCircle2 size={16} className="text-emerald-600" /> : <AlertTriangle size={16} className="text-amber-500" />}
-        <h2 className={`text-sm font-semibold ${done ? 'text-emerald-800' : 'text-amber-900'}`}>{done ? '已应用补丁并生效' : '待确认应用补丁'}</h2>
+        <h2 className={`text-sm font-semibold ${done ? 'text-emerald-800' : 'text-amber-900'}`}>{done ? t('approval.doneTitle') : t('approval.pendingTitle')}</h2>
         <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium">
-          {done ? (verified ? '验证通过' : '回归验证中…') : sandbox === 'passed' ? 'Worktree 预演通过' : data.testBadge}
+          {done ? (verified ? t('approval.verified') : t('approval.verifying')) : sandbox === 'passed' ? t('approval.sandboxPassed') : data.testBadge}
         </span>
         <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/80 border border-slate-200 text-slate-600 font-mono whitespace-nowrap shrink-0">
-          {done ? `已写入 ${data.after}` : data.tscBadge}
+          {done ? t('approval.writtenBadge', { after: data.after }) : data.tscBadge}
         </span>
       </div>
 
       <p className="mt-2 text-[13px] text-slate-700 leading-relaxed">
-        {done ? `${data.metricLabel}：已应用（${data.after}），补丁已写入本地工作区；如发现异常可随时一键回滚。` : data.conclusion}
+        {done ? t('approval.doneDesc', { label: data.metricLabel, after: data.after }) : data.conclusion}
       </p>
 
       <ul className="mt-3 space-y-2">
@@ -117,7 +119,7 @@ export default function ApprovalCard({
       {!done && multiFile && onToggleFile && (
         <div className="mt-3 pt-2.5 border-t border-amber-200/70 space-y-1.5">
           <div className="text-[11px] font-medium text-amber-900/80">
-            选择本次应用的文件（已选 {activeFiles.length} / {files.length} 个）
+            {t('approval.selectFiles', { selected: activeFiles.length, total: files.length })}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {files.map((f) => {
@@ -153,7 +155,7 @@ export default function ApprovalCard({
               onChange={(e) => setFeedback(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void submitRefine()}
               disabled={refining || busy}
-              placeholder="输入微调意见（如：顺便处理空数组边界）..."
+              placeholder={t('approval.refinePlaceholder')}
               className="flex-1 min-w-0 bg-transparent outline-none text-xs placeholder:text-slate-400"
             />
           </div>
@@ -164,7 +166,7 @@ export default function ApprovalCard({
             className="h-8 px-3 rounded-lg border border-amber-300 bg-white text-xs font-medium text-amber-900 hover:bg-amber-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             {refining ? <Loader2 size={12} className="animate-spin shrink-0" /> : <Sparkles size={12} className="shrink-0" />}
-            <span>{refining ? '微调中…' : '微调 Diff'}</span>
+            <span>{refining ? t('approval.refining') : t('approval.refineBtn')}</span>
           </button>
         </div>
       )}
@@ -179,14 +181,14 @@ export default function ApprovalCard({
         <div className="mt-3.5 pt-3 border-t border-emerald-200/80 flex items-center gap-2">
           {committedHash ? (
             <span className="text-xs text-emerald-800 font-mono flex items-center gap-1.5">
-              <GitCommitHorizontal size={14} /> 已提交到 Git（{committedHash}）
+              <GitCommitHorizontal size={14} /> {t('approval.committed', { hash: committedHash })}
             </span>
           ) : (
             <>
               <input
                 value={commitMsg}
                 onChange={(e) => setCommitMsg(e.target.value)}
-                placeholder="输入 Git Commit Message..."
+                placeholder={t('approval.commitPlaceholder')}
                 className="flex-1 h-8 px-2.5 rounded-lg border border-emerald-200 bg-white text-xs font-mono outline-none focus:border-slate-900"
               />
               <button
@@ -195,7 +197,7 @@ export default function ApprovalCard({
                 className="h-8 px-3 rounded-lg bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 {committing ? <Loader2 size={13} className="animate-spin" /> : <GitCommitHorizontal size={13} />}
-                <span>{committing ? '提交中…' : '提交到 Git'}</span>
+                <span>{committing ? t('approval.committing') : t('approval.commitBtn')}</span>
               </button>
             </>
           )}
@@ -204,10 +206,10 @@ export default function ApprovalCard({
 
       {done && !hasGit && (
         <div className="mt-3 pt-2.5 border-t border-emerald-200/70 flex items-center justify-between gap-2 text-[11px] text-emerald-800/85">
-          <span>当前为无 Git 普通目录模式，如需提交版本记录请先初始化 Git。</span>
+          <span>{t('approval.noGitHint')}</span>
           {onGoRepoSettings && (
             <button type="button" onClick={onGoRepoSettings} className="font-medium text-emerald-900 hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-              去设置仓库 <ArrowRight size={11} />
+              {t('approval.goRepoSettings')} <ArrowRight size={11} />
             </button>
           )}
         </div>
@@ -217,7 +219,7 @@ export default function ApprovalCard({
         <div>
           {!done && onDiscard && (
             <button onClick={onDiscard} className="h-8 px-3 rounded-lg bg-white border border-slate-200 text-xs text-slate-500 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50/60 flex items-center gap-1.5 whitespace-nowrap shrink-0">
-              <Trash2 size={13} /> 放弃此补丁
+              <Trash2 size={13} /> {t('approval.discard')}
             </button>
           )}
         </div>
@@ -229,7 +231,7 @@ export default function ApprovalCard({
                 disabled={refining || (files.length > 0 && activeFiles.length === 0)}
                 className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <Check size={13} /> 应用补丁{multiFile && activeFiles.length < files.length ? ` (${activeFiles.length})` : ''}
+                <Check size={13} /> {t('approval.apply')}{multiFile && activeFiles.length < files.length ? ` (${activeFiles.length})` : ''}
               </button>
               <button
                 onClick={onSandbox}
@@ -237,12 +239,12 @@ export default function ApprovalCard({
                 className="h-8 px-3.5 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-70"
               >
                 {busy ? <Loader2 size={13} className="animate-spin text-blue-600" /> : <FlaskConical size={13} />}
-                {busy ? '影子沙箱跑测中…' : 'Worktree 沙箱预演'}
+                {busy ? t('approval.sandboxRunning') : t('approval.sandboxBtn')}
               </button>
             </>
           )}
           <button onClick={onRollback} disabled={!done} className="h-8 px-3.5 rounded-lg bg-white border border-rose-300 text-rose-500 text-xs hover:bg-rose-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 disabled:hover:bg-white disabled:cursor-not-allowed">
-            <Undo2 size={13} /> 回滚补丁
+            <Undo2 size={13} /> {t('approval.rollback')}
           </button>
         </div>
       </div>

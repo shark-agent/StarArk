@@ -23,6 +23,7 @@ import BrowserTab from './BrowserTab'
 import DiffViewer from './DiffViewer'
 import FileTreeTab from './FileTreeTab'
 import GitTab from './GitTab'
+import { useI18n } from '../i18n'
 
 interface Props {
   thread: AgentThread
@@ -75,6 +76,7 @@ export default function ChangesInspector({
   onCommit,
   onGoRepoSettings,
 }: Props) {
+  const { t } = useI18n()
   const defaultMsg = `chore: ${thread.title.slice(0, 48)}`
   const [commitMsg, setCommitMsg] = useState(defaultMsg)
   const [committing, setCommitting] = useState(false)
@@ -167,7 +169,7 @@ export default function ChangesInspector({
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="拖拽调整右侧栏宽度"
+        aria-label={t('inspector.resizeAria')}
         onMouseDown={startResize}
         onDoubleClick={() => {
           setCustomWidth(null)
@@ -190,7 +192,7 @@ export default function ChangesInspector({
             }`}
           >
             <FolderTree size={12} />
-            <span>文件</span>
+            <span>{t('inspector.files')}</span>
           </button>
           <button
             type="button"
@@ -200,7 +202,7 @@ export default function ChangesInspector({
             }`}
           >
             <FileDiff size={12} />
-            <span>审查</span>
+            <span>{t('inspector.review')}</span>
             {thread.files.length > 0 && (
               <span className={`text-[10px] font-mono px-1 rounded ${activeTab === 'review' ? 'bg-[#EEF2FF] text-[#4268E8]' : 'bg-slate-200/80 text-slate-700'}`}>{thread.files.length}</span>
             )}
@@ -213,7 +215,7 @@ export default function ChangesInspector({
             }`}
           >
             <GitBranch size={12} />
-            <span>Git</span>
+            <span>{t('inspector.git')}</span>
           </button>
           <button
             type="button"
@@ -223,7 +225,7 @@ export default function ChangesInspector({
             }`}
           >
             <Globe size={12} />
-            <span>Browser</span>
+            <span>{t('inspector.browser')}</span>
           </button>
         </div>
 
@@ -238,14 +240,14 @@ export default function ChangesInspector({
                   : 'bg-amber-50 text-amber-800 border border-amber-200'
               }`}
             >
-              {thread.applied ? (thread.verified ? '已验证' : '已写入') : '待确认'}
+              {thread.applied ? (thread.verified ? t('inspector.verified') : t('inspector.written')) : t('inspector.pending')}
             </span>
           )}
-          <Tooltip content="收起右侧面板">
+          <Tooltip content={t('inspector.closePanel')}>
             <button
               type="button"
               onClick={onClose}
-              aria-label="收起右侧面板"
+              aria-label={t('inspector.collapseAria')}
               className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
             >
               <X size={15} />
@@ -285,9 +287,9 @@ export default function ChangesInspector({
       <div className={activeTab === 'review' ? 'flex-1 overflow-y-auto p-4 space-y-4' : 'hidden'}>
         {thread.files.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 bg-[#FBFBFC] p-6 text-center space-y-2 mt-4">
-            <div className="text-xs font-semibold text-slate-700">当前会话尚未产生代码变更</div>
+            <div className="text-xs font-semibold text-slate-700">{t('inspector.noChangesTitle')}</div>
             <div className="text-[11.5px] text-slate-500 leading-relaxed">
-              当 Agent 在对话中调用 <code className="font-mono bg-slate-100 px-1 rounded">edit_file</code> 或 <code className="font-mono bg-slate-100 px-1 rounded">create_file</code> 后，所有 Diff 会实时汇集到这里，支持折叠查看、自动定位、Worktree 预演与一键回滚。
+              {t('inspector.noChangesDesc')}
             </div>
           </div>
         ) : (
@@ -313,12 +315,12 @@ export default function ChangesInspector({
                     <AlertTriangle size={15} className="text-amber-500 shrink-0" />
                   )}
                   <span className={thread.applied ? 'text-emerald-900' : 'text-amber-900'}>
-                    {thread.applied ? '变更已写入本地工作区' : '审阅 Diff 后决定写入或沙箱预演'}
+                    {thread.applied ? t('inspector.appliedMsg') : t('inspector.reviewMsg')}
                   </span>
                 </div>
                 {thread.sandbox === 'passed' && !thread.applied && (
                   <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium">
-                    Worktree 预演通过
+                    {t('inspector.sandboxPassed')}
                   </span>
                 )}
               </div>
@@ -326,7 +328,7 @@ export default function ChangesInspector({
               {!thread.applied && multiFile && (
                 <div className="space-y-1.5 pt-1 border-t border-amber-200/70">
                   <div className="text-[11px] font-medium text-amber-900/80">
-                    选择本次写入的文件（已选 {activeFiles.length} / {allFiles.length} 个）
+                    {t('inspector.selectFiles', { selected: activeFiles.length, total: allFiles.length })}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {allFiles.map((f) => {
@@ -357,12 +359,12 @@ export default function ChangesInspector({
                 <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 space-y-1">
                   <div className="font-semibold flex items-center gap-1.5">
                     <AlertTriangle size={12} className="text-amber-600 shrink-0" />
-                    <span>检测到同项目多任务文件重叠</span>
+                    <span>{t('inspector.conflictDetected')}</span>
                   </div>
                   <div className="space-y-0.5 text-amber-800/90">
                     {concurrentConflicts.map((c, idx) => (
                       <div key={idx} className="font-mono truncate">
-                        · {c.file}（另一对话「{c.threadTitle}」也在修改）
+                        {t('inspector.conflictDetail', { file: c.file, title: c.threadTitle })}
                       </div>
                     ))}
                   </div>
@@ -382,7 +384,7 @@ export default function ChangesInspector({
                           className="h-7 px-2.5 rounded-md bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 disabled:opacity-60 transition"
                         >
                           {mergingConflict ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                          <span>{mergingConflict ? '正在合并/智能融合…' : '自动合并 / AI 智能融合 (推荐)'}</span>
+                          <span>{mergingConflict ? t('inspector.merging') : t('inspector.smartMerge')}</span>
                         </button>
                       )}
                       {onForceApprove && (
@@ -392,7 +394,7 @@ export default function ChangesInspector({
                           onClick={onForceApprove}
                           className="h-7 px-2.5 rounded-md border border-rose-300 bg-white text-rose-700 text-[11px] font-medium hover:bg-rose-100/70"
                         >
-                          忽略冲突，强制覆盖
+                          {t('inspector.forceOverwrite')}
                         </button>
                       )}
                     </div>
@@ -404,17 +406,17 @@ export default function ChangesInspector({
                 <div className="pt-2 border-t border-emerald-200/70 flex items-center gap-2">
                   {thread.committedHash ? (
                     <span className="text-xs text-emerald-800 font-mono flex items-center gap-1.5">
-                      <GitCommitHorizontal size={14} /> 已提交至 Git（{thread.committedHash}）
+                      <GitCommitHorizontal size={14} /> {t('inspector.committed', { hash: thread.committedHash })}
                     </span>
                   ) : (
                     <>
                       <input
                         value={commitMsg}
                         onChange={(e) => setCommitMsg(e.target.value)}
-                        placeholder="输入 Git Commit Message..."
+                        placeholder={t('inspector.commitPlaceholder')}
                         className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-emerald-200 bg-white text-xs font-mono outline-none focus:border-slate-900"
                       />
-                      <Tooltip content="AI 自动生成 Commit 说明">
+                      <Tooltip content={t('inspector.aiCommitTip')}>
                         <button
                           type="button"
                           disabled={generatingCommit}
@@ -430,7 +432,7 @@ export default function ChangesInspector({
                           className="h-8 px-2.5 rounded-lg border border-emerald-200 bg-white text-emerald-800 text-xs hover:bg-emerald-50 inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
                         >
                           {generatingCommit ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-                          <span>AI 生成</span>
+                          <span>{t('inspector.aiGen')}</span>
                         </button>
                       </Tooltip>
                       <button
@@ -440,7 +442,7 @@ export default function ChangesInspector({
                         className="h-8 px-3 rounded-lg bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
                       >
                         {committing ? <Loader2 size={12} className="animate-spin" /> : <GitCommitHorizontal size={12} />}
-                        <span>提交</span>
+                        <span>{t('inspector.commit')}</span>
                       </button>
                     </>
                   )}
@@ -449,9 +451,9 @@ export default function ChangesInspector({
 
               {thread.applied && !hasGit && (
                 <div className="pt-2 border-t border-emerald-200/70 flex items-center justify-between gap-2 text-[11px] text-emerald-800/85">
-                  <span>无 Git 普通目录，如需提交版本可初始化 Git</span>
+                  <span>{t('inspector.noGitHint')}</span>
                   <button type="button" onClick={onGoRepoSettings} className="font-medium text-emerald-900 hover:underline inline-flex items-center gap-1 whitespace-nowrap">
-                    去设置 <ArrowRight size={11} />
+                    {t('inspector.goSettings')} <ArrowRight size={11} />
                   </button>
                 </div>
               )}
@@ -464,7 +466,7 @@ export default function ChangesInspector({
                       onClick={onDiscard}
                       className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-500 hover:text-rose-600 hover:border-rose-200 inline-flex items-center gap-1 whitespace-nowrap"
                     >
-                      <Trash2 size={12} /> 放弃
+                      <Trash2 size={12} /> {t('inspector.discard')}
                     </button>
                     <div className="flex items-center gap-2">
                       <button
@@ -474,7 +476,7 @@ export default function ChangesInspector({
                         className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
                       >
                         {busy ? <Loader2 size={12} className="animate-spin text-blue-600" /> : <FlaskConical size={12} />}
-                        <span>{busy ? '预演中…' : 'Worktree 预演'}</span>
+                        <span>{busy ? t('inspector.sandboxing') : t('inspector.sandbox')}</span>
                       </button>
                       <button
                         type="button"
@@ -482,7 +484,7 @@ export default function ChangesInspector({
                         disabled={activeFiles.length === 0}
                         className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 shadow-xs transition"
                       >
-                        <Check size={12} /> 应用补丁{multiFile && activeFiles.length < allFiles.length ? ` (${activeFiles.length})` : ''}
+                        <Check size={12} /> {t('inspector.apply')}{multiFile && activeFiles.length < allFiles.length ? ` (${activeFiles.length})` : ''}
                       </button>
                     </div>
                   </>
@@ -492,7 +494,7 @@ export default function ChangesInspector({
                     onClick={onRollback}
                     className="ml-auto h-8 px-3.5 rounded-lg border border-rose-300 bg-white text-xs text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    <Undo2 size={12} /> 一键回滚
+                    <Undo2 size={12} /> {t('inspector.rollbackBtn')}
                   </button>
                 )}
               </div>

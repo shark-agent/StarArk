@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Command, Search } from 'lucide-react'
 import { isMacPlatform } from '../../utils/shortcuts'
+import { useI18n } from '../../i18n'
 
 export function SelectMenu({
   value,
   options,
   onChange,
-  placeholder = '请选择...',
-  emptyText = '暂无可选项',
+  placeholder,
+  emptyText,
   searchable,
-  searchPlaceholder = '搜索...',
+  searchPlaceholder,
   selectedValues,
   className = '',
 }: {
@@ -23,6 +24,10 @@ export function SelectMenu({
   selectedValues?: string[]
   className?: string
 }) {
+  const { t } = useI18n()
+  const resolvedPlaceholder = placeholder ?? t('ui.selectPlaceholder')
+  const resolvedEmptyText = emptyText ?? t('ui.selectEmpty')
+  const resolvedSearchPlaceholder = searchPlaceholder ?? t('ui.selectSearch')
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const ref = useRef<HTMLDivElement>(null)
@@ -61,7 +66,7 @@ export function SelectMenu({
           open ? 'border-[#4268E8] ring-2 ring-[#4268E8]/15' : 'border-slate-200 hover:border-slate-300'
         } ${current ? 'text-slate-800' : 'text-slate-400'}`}
       >
-        <span className="truncate">{current ? current.label : placeholder}</span>
+        <span className="truncate">{current ? current.label : resolvedPlaceholder}</span>
         <ChevronDown size={13} className={`text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -74,14 +79,14 @@ export function SelectMenu({
                 autoFocus
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder={searchPlaceholder}
+                placeholder={resolvedSearchPlaceholder}
                 className="flex-1 min-w-0 bg-transparent outline-none text-xs placeholder:text-slate-400"
               />
             </div>
           )}
           <div className="max-h-60 overflow-y-auto">
             {filtered.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-slate-400">{emptyText}</div>
+              <div className="px-3 py-4 text-center text-xs text-slate-400">{resolvedEmptyText}</div>
             ) : (
               filtered.map((opt) => {
                 const active = selectedValues ? selectedValues.includes(opt.value) : opt.value === value

@@ -316,6 +316,8 @@ export interface ModelProvider {
   isLocal?: boolean
 }
 
+export type AppLocale = 'zh-CN' | 'en-US' | 'system'
+
 export interface WorkbenchSettings {
   providers: ModelProvider[]
   routes: {
@@ -345,5 +347,6 @@ export interface WorkbenchSettings {
   nativeNotify: boolean
   fontSize: '12px' | '13px' | '14px'
   theme?: 'light' | 'dark' | 'system'
+  locale?: AppLocale
   shortcuts?: Record<string, string>
 }

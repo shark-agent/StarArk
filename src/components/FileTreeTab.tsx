@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { readRepoFiles, scanProjectFiles, searchProjectText, writeRepoFile, type SearchHit } from '../utils/desktopApi'
 import { Tooltip } from './ui/Tooltip'
+import { useI18n } from '../i18n'
 
 interface Props {
   repoPath: string
@@ -73,6 +74,7 @@ function buildFileTree(paths: string[]): TreeNode[] {
 }
 
 export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenIde, onOpenFilesChange }: Props) {
+  const { t } = useI18n()
   const [files, setFiles] = useState<string[]>([])
   const [loadingList, setLoadingList] = useState(false)
   const [query, setQuery] = useState('')
@@ -211,7 +213,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
           prev.map((t) => (t.file === currentTab.file ? { ...t, content: currentTab.draft } : t)),
         )
         setEditing(false)
-        setSaveNotice('已保存')
+        setSaveNotice(t('files.saved'))
         window.setTimeout(() => setSaveNotice(''), 1800)
       } else {
         setSaveNotice(res.message)
@@ -340,7 +342,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                   if (!e.target.value.trim()) setTextHits(null)
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && void runFullTextSearch()}
-                placeholder="筛选或回车搜内容..."
+                placeholder={t('files.filterPlaceholder')}
                 className="flex-1 min-w-0 bg-transparent outline-none text-[11px] placeholder:text-slate-400"
               />
               {query && (
@@ -349,10 +351,10 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                 </button>
               )}
             </div>
-            <Tooltip content="全文检索代码内容">
+            <Tooltip content={t('files.fullTextSearch')}>
               <button
                 type="button"
-                aria-label="全文检索代码内容"
+                aria-label={t('files.fullTextSearch')}
                 onClick={() => void runFullTextSearch()}
                 disabled={!query.trim() || searchingText}
                 className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-50 grid place-items-center shrink-0 disabled:opacity-40 transition-colors"
@@ -360,11 +362,11 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                 {searchingText ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
               </button>
             </Tooltip>
-            <Tooltip content="刷新文件树">
+            <Tooltip content={t('files.refreshTree')}>
               <button
                 type="button"
                 onClick={() => void loadFiles()}
-                aria-label="刷新文件树"
+                aria-label={t('files.refreshTree')}
                 className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-800 grid place-items-center shrink-0"
               >
                 <RefreshCw size={11} className={loadingList ? 'animate-spin' : ''} />
@@ -375,11 +377,11 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
           {textHits !== null ? (
             <div className="flex-1 overflow-y-auto bg-[#FBFBFC] px-2 py-1.5 space-y-0.5">
               <div className="px-1 flex items-center justify-between text-[10.5px] text-slate-500">
-                <span>全文匹配 ({textHits.length})</span>
-                <button type="button" onClick={() => setTextHits(null)} className="text-blue-600 hover:underline">返回目录</button>
+                <span>{t('files.fullTextHits', { count: textHits.length })}</span>
+                <button type="button" onClick={() => setTextHits(null)} className="text-blue-600 hover:underline">{t('files.backToTree')}</button>
               </div>
               {textHits.length === 0 ? (
-                <div className="px-2 py-2 text-[11px] text-slate-400">未搜到匹配文本</div>
+                <div className="px-2 py-2 text-[11px] text-slate-400">{t('files.noTextHits')}</div>
               ) : (
                 textHits.map((h, i) => (
                   <button
@@ -399,7 +401,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
             <div className="flex-1 overflow-y-auto px-1.5 py-1.5">
               {treeNodes.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-400">
-                  {loadingList ? '正在扫描项目文件...' : '未找到匹配文件'}
+                  {loadingList ? t('files.scanning') : t('files.noMatchFiles')}
                 </div>
               ) : (
                 treeNodes.map((n) => renderNode(n))
@@ -414,48 +416,48 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           {/* Open File Tabs Bar */}
           <div className="h-8 shrink-0 border-b border-slate-100 bg-[#F7F8FA] px-1.5 flex items-center gap-1 overflow-x-auto">
-            <Tooltip content={treeCollapsed ? '展开左侧目录树' : '收起左侧目录树'}>
+            <Tooltip content={treeCollapsed ? t('files.expandTree') : t('files.collapseTree')}>
               <button
                 type="button"
                 onClick={() => setTreeCollapsed((v) => !v)}
-                aria-label={treeCollapsed ? '展开左侧目录树' : '收起左侧目录树'}
+                aria-label={treeCollapsed ? t('files.expandTree') : t('files.collapseTree')}
                 className="p-1 rounded hover:bg-slate-200/70 text-slate-500 shrink-0"
               >
                 {treeCollapsed ? <PanelLeftOpen size={13} /> : <PanelLeftClose size={13} />}
               </button>
             </Tooltip>
 
-            {openTabs.map((t) => {
-              const active = t.file === currentTab.file
-              const dirty = t.draft !== t.content
-              const base = t.file.split('/').pop() || t.file
+            {openTabs.map((tabItem) => {
+              const active = tabItem.file === currentTab.file
+              const dirty = tabItem.draft !== tabItem.content
+              const base = tabItem.file.split('/').pop() || tabItem.file
               return (
                 <div
-                  key={t.file}
+                  key={tabItem.file}
                   className={`group flex items-center gap-1 h-6 pl-2 pr-1 rounded-md text-[11px] font-mono shrink-0 border transition ${
                     active
                       ? 'bg-white border-slate-200 text-slate-900 font-semibold shadow-sm'
                       : 'border-transparent text-slate-500 hover:bg-slate-200/50'
                   }`}
                 >
-                  <Tooltip content={t.file}>
-                    <button type="button" onClick={() => setActiveFile(t.file)} className="truncate max-w-[120px]">
+                  <Tooltip content={tabItem.file}>
+                    <button type="button" onClick={() => setActiveFile(tabItem.file)} className="truncate max-w-[180px]">
                       {base}
                     </button>
                   </Tooltip>
                   {dirty && (
-                    <Tooltip content="未保存修改">
+                    <Tooltip content={t('files.unsaved')}>
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
                     </Tooltip>
                   )}
-                  <Tooltip content="关闭文件">
+                  <Tooltip content={t('files.closeFile')}>
                     <button
                       type="button"
-                      onClick={() => closeTab(t.file)}
-                      aria-label={`关闭 ${base}`}
-                      className="p-0.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                      onClick={() => closeTab(tabItem.file)}
+                      aria-label={t('files.closeAria', { name: base })}
+                      className="w-4 h-4 rounded-full grid place-items-center shrink-0 text-slate-400 hover:text-slate-700 hover:bg-slate-200/80 transition-colors"
                     >
-                      <X size={11} />
+                      <X size={10} />
                     </button>
                   </Tooltip>
                 </div>
@@ -474,14 +476,14 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                   <Check size={10} /> {saveNotice}
                 </span>
               )}
-              <Tooltip content="文件内查找与替换" shortcut="Ctrl+F">
+              <Tooltip content={t('files.findReplace')} shortcut="Ctrl+F">
                 <button
                   type="button"
                   onClick={() => {
                     setFindOpen((v) => !v)
                     setTimeout(() => findInputRef.current?.focus(), 0)
                   }}
-                  aria-label="文件内查找与替换"
+                  aria-label={t('files.findReplace')}
                   className={`h-6 w-6 rounded border text-[10.5px] grid place-items-center ${
                     findOpen ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                   }`}
@@ -490,11 +492,11 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                 </button>
               </Tooltip>
               {onMentionFile && (
-                <Tooltip content="引用该文件到对话输入框">
+                <Tooltip content={t('files.mentionFile')}>
                   <button
                     type="button"
                     onClick={() => onMentionFile(currentTab.file)}
-                    aria-label="引用该文件到对话输入框"
+                    aria-label={t('files.mentionFile')}
                     className="h-6 w-6 rounded border border-slate-200 bg-white text-slate-600 hover:text-slate-900 grid place-items-center"
                   >
                     <AtSign size={11} />
@@ -502,7 +504,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                 </Tooltip>
               )}
               {isMdFile && !editing && (
-                <Tooltip content={mdPreview ? '切回 Markdown 源码' : '渲染 Markdown 预览'}>
+                <Tooltip content={mdPreview ? t('files.mdSourceTip') : t('files.mdPreviewTip')}>
                   <button
                     type="button"
                     onClick={() => setMdPreview((v) => !v)}
@@ -510,7 +512,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                       mdPreview ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <Eye size={10} /> {mdPreview ? '源码' : '预览'}
+                    <Eye size={10} /> {mdPreview ? t('files.mdSource') : t('files.mdPreview')}
                   </button>
                 </Tooltip>
               )}
@@ -524,7 +526,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                     }}
                     className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10.5px] text-slate-500 whitespace-nowrap"
                   >
-                    取消
+                    {t('files.cancel')}
                   </button>
                   <button
                     type="button"
@@ -533,11 +535,11 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                     className="h-6 px-2 rounded bg-[#4268E8] hover:bg-[#3557D0] text-white text-[10.5px] inline-flex items-center gap-1 whitespace-nowrap transition"
                   >
                     {saving ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}
-                    保存
+                    {t('files.save')}
                   </button>
                 </>
               ) : (
-                <Tooltip content="编辑文件内容">
+                <Tooltip content={t('files.editTip')}>
                   <button
                     type="button"
                     onClick={() => {
@@ -546,16 +548,16 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                     }}
                     className="h-6 px-1.5 rounded border border-slate-200 bg-white text-[10.5px] text-slate-600 hover:text-slate-900 inline-flex items-center gap-0.5 whitespace-nowrap"
                   >
-                    <Pencil size={10} /> 编辑
+                    <Pencil size={10} /> {t('files.edit')}
                   </button>
                 </Tooltip>
               )}
               {onOpenIde && (
-                <Tooltip content={`在 ${ideName} 中打开`}>
+                <Tooltip content={t('files.openInIde', { ide: ideName })}>
                   <button
                     type="button"
                     onClick={() => onOpenIde(currentTab.file, 1)}
-                    aria-label={`在 ${ideName} 中打开`}
+                    aria-label={t('files.openInIde', { ide: ideName })}
                     className="h-6 w-6 rounded border border-slate-200 bg-white text-slate-600 hover:text-slate-900 grid place-items-center"
                   >
                     <Code2 size={11} />
@@ -577,10 +579,10 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                     if (e.key === 'Enter') jumpToMatch(e.shiftKey ? matchIdx - 1 : matchIdx + 1)
                     if (e.key === 'Escape') setFindOpen(false)
                   }}
-                  placeholder="在当前文件中查找..."
+                  placeholder={t('files.findPlaceholder')}
                   className="flex-1 min-w-0 h-6 px-2 rounded border border-slate-200 bg-[#FBFBFC] font-mono outline-none focus:border-slate-400"
                 />
-                <Tooltip content="区分大小写">
+                <Tooltip content={t('files.caseSensitive')}>
                   <button
                     type="button"
                     onClick={() => setCaseSensitive((v) => !v)}
@@ -594,13 +596,13 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                 <span className="text-[10px] font-mono text-slate-400 min-w-[38px] text-center">
                   {matchPositions.length > 0 ? `${matchIdx + 1}/${matchPositions.length}` : '0/0'}
                 </span>
-                <button type="button" onClick={() => jumpToMatch(matchIdx - 1)} aria-label="上一个匹配" className="p-1 rounded hover:bg-slate-100 text-slate-500">
+                <button type="button" onClick={() => jumpToMatch(matchIdx - 1)} aria-label={t('files.prevMatch')} className="p-1 rounded hover:bg-slate-100 text-slate-500">
                   <ArrowUp size={11} />
                 </button>
-                <button type="button" onClick={() => jumpToMatch(matchIdx + 1)} aria-label="下一个匹配" className="p-1 rounded hover:bg-slate-100 text-slate-500">
+                <button type="button" onClick={() => jumpToMatch(matchIdx + 1)} aria-label={t('files.nextMatch')} className="p-1 rounded hover:bg-slate-100 text-slate-500">
                   <ArrowDown size={11} />
                 </button>
-                <button type="button" onClick={() => setFindOpen(false)} aria-label="关闭查找" className="p-1 rounded hover:bg-slate-100 text-slate-400">
+                <button type="button" onClick={() => setFindOpen(false)} aria-label={t('files.closeFind')} className="p-1 rounded hover:bg-slate-100 text-slate-400">
                   <X size={11} />
                 </button>
               </div>
@@ -608,7 +610,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                 <input
                   value={replaceQuery}
                   onChange={(e) => setReplaceQuery(e.target.value)}
-                  placeholder="替换为..."
+                  placeholder={t('files.replacePlaceholder')}
                   className="flex-1 min-w-0 h-6 px-2 rounded border border-slate-200 bg-[#FBFBFC] font-mono outline-none focus:border-slate-400"
                 />
                 <button
@@ -617,7 +619,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                   onClick={handleReplaceOne}
                   className="h-6 px-2 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
                 >
-                  <Replace size={10} /> 替换
+                  <Replace size={10} /> {t('files.replace')}
                 </button>
                 <button
                   type="button"
@@ -625,14 +627,14 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                   onClick={handleReplaceAll}
                   className="h-6 px-2 rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                 >
-                  全部替换
+                  {t('files.replaceAll')}
                 </button>
               </div>
             </div>
           )}
 
           {currentTab.loading ? (
-            <div className="flex-1 grid place-items-center text-xs text-slate-400">读取文件内容中...</div>
+            <div className="flex-1 grid place-items-center text-xs text-slate-400">{t('files.loadingFile')}</div>
           ) : editing ? (
             <textarea
               ref={editorRef}

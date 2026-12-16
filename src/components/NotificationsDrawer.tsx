@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertCircle, ArrowRight, CheckCircle2, Download, Info, Sparkles, X } from 'lucide-react'
 import type { AuditLog, NotificationItem } from '../types/agent'
 import { downloadAuditReport } from '../utils/auditReport'
+import { useI18n } from '../i18n'
 
 interface Props {
   open: boolean
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export default function NotificationsDrawer({ open, onClose, notifications, onMarkRead, onMarkAllRead, onJumpTask, onFixFromAlert, globalAudit }: Props) {
+  const { t } = useI18n()
   const [tab, setTab] = useState<'notify' | 'audit'>('notify')
   const [exported, setExported] = useState(false)
 
@@ -43,23 +45,23 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
         <div className="px-5 h-14 border-b border-slate-100 flex items-center justify-between">
           <div className="flex gap-4">
             <button onClick={() => setTab('notify')} className={`text-[13px] font-semibold pb-0.5 border-b-2 transition ${tab === 'notify' ? 'border-[#4268E8] text-[#4268E8]' : 'border-transparent text-slate-400 hover:text-slate-600'}`}>
-              实时通知
+              {t('notify.tabRealtime')}
             </button>
             <button onClick={() => setTab('audit')} className={`text-[13px] font-semibold pb-0.5 border-b-2 transition ${tab === 'audit' ? 'border-[#4268E8] text-[#4268E8]' : 'border-transparent text-slate-400 hover:text-slate-600'}`}>
-              全局审计日志 ({globalAudit.length})
+              {t('notify.tabAudit')} ({globalAudit.length})
             </button>
           </div>
-          <button onClick={onClose} aria-label="关闭抽屉" className="p-1 rounded-lg hover:bg-slate-100 text-slate-400"><X size={16} /></button>
+          <button onClick={onClose} aria-label={t('notif.closeAria')} className="p-1 rounded-lg hover:bg-slate-100 text-slate-400"><X size={16} /></button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
           {tab === 'notify' ? (
             notifications.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate-400">暂无实时通知</div>
+              <div className="py-12 text-center text-xs text-slate-400">{t('notify.empty')}</div>
             ) : (
               <>
                 <div className="flex justify-end">
-                  <button onClick={onMarkAllRead} className="text-xs text-slate-900 hover:underline">全部标为已读</button>
+                  <button onClick={onMarkAllRead} className="text-xs text-slate-900 hover:underline">{t('notify.markAllRead')}</button>
                 </div>
                 {notifications.map((n) => (
                   <div
@@ -96,7 +98,7 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
                           }}
                           className="mt-2 h-7 px-2.5 rounded-lg bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 transition"
                         >
-                          <Sparkles size={11} /> 交给 Agent 自动排查修复 <ArrowRight size={11} />
+                          <Sparkles size={11} /> {t('notify.autoFix')} <ArrowRight size={11} />
                         </button>
                       )}
                     </div>
@@ -105,7 +107,7 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
               </>
             )
           ) : globalAudit.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-400">暂无审计日志</div>
+            <div className="py-12 text-center text-xs text-slate-400">{t('notify.emptyAudit')}</div>
           ) : (
             globalAudit.map(({ taskNo, log }) => (
               <div key={`${taskNo}-${log.id}`} className="p-3 rounded-xl border border-slate-100 bg-slate-50/70 text-xs">
@@ -114,7 +116,7 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
                   <span className="font-mono text-[10px] text-slate-500 shrink-0">{log.time}</span>
                 </div>
                 <div className="text-[11px] text-slate-600 mt-1">{log.desc}</div>
-                <div className="text-[10px] text-slate-500 mt-0.5">执行方：{log.actor}</div>
+                <div className="text-[10px] text-slate-500 mt-0.5">{t('notif.actor', { actor: log.actor })}</div>
               </div>
             ))
           )}
@@ -122,7 +124,7 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
 
         {tab === 'audit' && (
           <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-emerald-600">{exported ? `已导出 ${globalAudit.length} 条审计记录` : '保留本地真实执行审计流水'}</span>
+            <span className="text-[11px] text-emerald-600">{exported ? t('notif.exportedCount', { count: globalAudit.length }) : t('notif.localRetention')}</span>
             <button
               disabled={globalAudit.length === 0}
               onClick={() => {
@@ -132,7 +134,7 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
               }}
               className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
             >
-              <Download size={13} /> 导出审计报告
+              <Download size={13} /> {t('notify.exportAudit')}
             </button>
           </div>
         )}
