@@ -11,16 +11,18 @@ import {
   Globe,
   History,
   Monitor,
+  Plus,
   RefreshCw,
   Search,
   Smartphone,
   X,
 } from 'lucide-react'
 import {
+  closeEmbeddedBrowserTab,
   controlEmbeddedBrowser,
   emitLiveBrowserState,
   fetchGitBranches,
-  getEmbeddedBrowserUrl,
+  getEmbeddedBrowserMeta,
   getLatestBrowserOpenUrl,
   getLatestLiveBrowserState,
   liveBrowserAction,
@@ -45,6 +47,15 @@ interface HistoryEntry {
   title: string
   visitedAt: number
 }
+
+interface BrowserPageTab {
+  id: string
+  url: string
+  title: string
+}
+
+const BROWSER_TABS_KEY = 'starark_browser_tabs'
+const BROWSER_ACTIVE_TAB_KEY = 'starark_browser_active_tab'
 
 type OmnibarItem =
   | { id: string; kind: 'navigate'; url: string; title: string; subtitle: string }
@@ -159,8 +170,98 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
     getLatestBrowserOpenUrl() ||
     (isTauriEnv ? initialUrl : 'http://localhost:3000/')
 
-  const [urlInput, setUrlInput] = useState(defaultUrl)
-  const [activeUrl, setActiveUrl] = useState(defaultUrl)
+  const [tabs, setTabs] = useState<BrowserPageTab[]>(() => {
+    try {
+      const raw = localStorage.getItem(BROWSER_TABS_KEY)
+      const parsed = raw ? (JSON.parse(raw) as BrowserPageTab[]) : []
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.slice(0, 12).map((t, i) => ({
+          id: typeof t.id === 'string' && t.id ? t.id : `tab-${i + 1}`,
+          url: typeof t.url === 'string' ? t.url : defaultUrl,
+          title: typeof t.title === 'string' && t.title ? t.title : t.url ? formatHostPath(t.url) : '新标签页',
+        }))
+      }
+    } catch { /* ignore */ }
+    return [{ id: 'tab-1', url: defaultUrl, title: formatHostPath(defaultUrl) }]
+  })
+  const [activeTabId, setActiveTabId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(BROWSER_ACTIVE_TAB_KEY) || 'tab-1'
+    } catch {
+      return 'tab-1'
+    }
+  })
+  const resolvedActiveTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0]
+  const currentTabId = resolvedActiveTab?.id || 'tab-1'
+  const [urlInput, setUrlInput] = useState(resolvedActiveTab ? resolvedActiveTab.url : defaultUrl)
+  const [activeUrl, setActiveUrl] = useState(resolvedActiveTab ? resolvedActiveTab.url : defaultUrl)
+  const activeTabIdRef = useRef(currentTabId)
+  activeTabIdRef.current = currentTabId
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BROWSER_TABS_KEY, JSON.stringify(tabs))
+      localStorage.setItem(BROWSER_ACTIVE_TAB_KEY, activeTabIdRef.current)
+    } catch { /* ignore */ }
+  }, [tabs, activeTabId])
+
+  const updateActiveTab = (url: string, title?: string) => {
+    const targetId = activeTabIdRef.current
+    setTabs((prev) =>
+      prev.map((t) => (t.id === targetId ? { ...t, url, title: title || formatHostPath(url) } : t)),
+    )
+  }
+
+  const selectTab = (id: string) => {
+    const target = tabs.find((t) => t.id === id)
+    if (!target) return
+    setActiveTabId(target.id)
+    setUrlInput(target.url)
+    setActiveUrl(target.url)
+    setDropdownOpen(false)
+  }
+
+  const openNewTab = (rawUrl?: string) => {
+    const url = rawUrl ? normalizeUrl(rawUrl) : ''
+    const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const nextTab: BrowserPageTab = { id, url, title: url ? formatHostPath(url) : '新标签页' }
+    setTabs((prev) => [...prev.slice(-11), nextTab])
+    setActiveTabId(id)
+    setUrlInput(url)
+    setActiveUrl(url)
+    setDropdownOpen(false)
+    if (!rawUrl) {
+      window.setTimeout(() => {
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      }, 40)
+    }
+  }
+
+  const closeTab = (id: string) => {
+    if (tabs.length <= 1) {
+      const onlyId = tabs[0]?.id || 'tab-1'
+      mountedTabUrlsRef.current.delete(onlyId)
+      void closeEmbeddedBrowserTab(onlyId)
+      setTabs([{ id: onlyId, url: '', title: '新标签页' }])
+      setUrlInput('')
+      setActiveUrl('')
+      return
+    }
+    mountedTabUrlsRef.current.delete(id)
+    void closeEmbeddedBrowserTab(id)
+    const idx = tabs.findIndex((t) => t.id === id)
+    const nextTabs = tabs.filter((t) => t.id !== id)
+    setTabs(nextTabs)
+    if (id === activeTabIdRef.current) {
+      const fallback = nextTabs[Math.min(idx, nextTabs.length - 1)] ?? nextTabs[0]
+      if (fallback) {
+        setActiveTabId(fallback.id)
+        setUrlInput(fallback.url)
+        setActiveUrl(fallback.url)
+      }
+    }
+  }
   const [reloadNonce, setReloadNonce] = useState(0)
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop')
   const [agentVerify, setAgentVerify] = useState<ControlledBrowserResult | null>(null)
@@ -185,12 +286,13 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
   const inputRef = useRef<HTMLInputElement | null>(null)
   const suppressFocusOpenRef = useRef(false)
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const lastNavUrlRef = useRef<string>('')
+  const mountedTabUrlsRef = useRef<Map<string, string>>(new Map())
 
+  const hasActiveUrl = Boolean(activeUrl.trim())
   const isNested = typeof window !== 'undefined' && window.self !== window.top
-  const isSelfUrl = isSameWorkbenchOrigin(activeUrl)
-  const canEmbedNative = isTauriEnv && !isNested && !isSelfUrl
-  const isExternalWebOnly = !isTauriEnv && !isNested && !isSelfUrl && !isLocalhostUrl(activeUrl)
+  const isSelfUrl = hasActiveUrl && isSameWorkbenchOrigin(activeUrl)
+  const canEmbedNative = isTauriEnv && !isNested && !isSelfUrl && hasActiveUrl
+  const isExternalWebOnly = !isTauriEnv && !isNested && !isSelfUrl && hasActiveUrl && !isLocalhostUrl(activeUrl)
 
   useEffect(() => {
     if (canEmbedNative || isNested || isSelfUrl || isExternalWebOnly || !isLocalhostUrl(activeUrl)) {
@@ -221,6 +323,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
     if (initialLive?.url) {
       setUrlInput(initialLive.url)
       setActiveUrl(initialLive.url)
+      updateActiveTab(initialLive.url)
     }
     const onVerify = (ev: Event) => {
       const detail = (ev as CustomEvent<ControlledBrowserResult>).detail
@@ -235,14 +338,27 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
         if (detail.url) {
           setUrlInput(detail.url)
           setActiveUrl(detail.url)
+          updateActiveTab(detail.url)
         }
       }
     }
     const onBrowserOpen = (ev: Event) => {
       const openUrl = (ev as CustomEvent<{ url?: string }>).detail?.url
       if (openUrl) {
-        setUrlInput(openUrl)
-        setActiveUrl(openUrl)
+        setTabs((prev) => {
+          const existing = prev.find((t) => t.url === openUrl)
+          if (existing) {
+            setActiveTabId(existing.id)
+            setUrlInput(existing.url)
+            setActiveUrl(existing.url)
+            return prev
+          }
+          const id = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+          setActiveTabId(id)
+          setUrlInput(openUrl)
+          setActiveUrl(openUrl)
+          return [...prev.slice(-11), { id, url: openUrl, title: formatHostPath(openUrl) }]
+        })
       }
     }
     const onOcclude = (ev: Event) => {
@@ -334,12 +450,13 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
     const syncBounds = (navUrl?: string) => {
       const el = hostRef.current
       if (!el || !canEmbedNative || occluded) {
-        void syncEmbeddedBrowser({ x: 0, y: 0, width: 200, height: 200, visible: false })
+        void syncEmbeddedBrowser({ tabId: currentTabId, x: 0, y: 0, width: 200, height: 200, visible: false })
         return false
       }
       const rect = el.getBoundingClientRect()
       if (rect.width < 40 || rect.height < 40) return false
       void syncEmbeddedBrowser({
+        tabId: currentTabId,
         url: navUrl,
         x: Math.round(rect.left),
         y: Math.round(rect.top),
@@ -357,13 +474,16 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
       if (rafId !== null) return
       rafId = window.requestAnimationFrame(() => {
         rafId = null
-        syncBounds()
+        const needInitial = !mountedTabUrlsRef.current.has(currentTabId) && Boolean(activeUrl.trim())
+        const ok = syncBounds(needInitial ? activeUrl : undefined)
+        if (ok && needInitial) mountedTabUrlsRef.current.set(currentTabId, activeUrl)
       })
     }
 
-    const shouldNav = lastNavUrlRef.current !== activeUrl
+    const lastForTab = mountedTabUrlsRef.current.get(currentTabId)
+    const shouldNav = lastForTab !== activeUrl
     const synced = syncBounds(shouldNav ? activeUrl : undefined)
-    if (synced && shouldNav) lastNavUrlRef.current = activeUrl
+    if (synced && shouldNav) mountedTabUrlsRef.current.set(currentTabId, activeUrl)
 
     const ro = new ResizeObserver(scheduleResizeSync)
     if (hostRef.current) ro.observe(hostRef.current)
@@ -373,26 +493,33 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       ro.disconnect()
       window.removeEventListener('resize', scheduleResizeSync)
-      void syncEmbeddedBrowser({ x: 0, y: 0, width: 200, height: 200, visible: false })
+      void syncEmbeddedBrowser({ tabId: currentTabId, x: 0, y: 0, width: 200, height: 200, visible: false })
     }
-  }, [isTauriEnv, canEmbedNative, occluded, activeUrl, viewport])
+  }, [isTauriEnv, canEmbedNative, occluded, currentTabId, activeUrl, viewport])
 
   useEffect(() => {
     if (!isTauriEnv || !canEmbedNative || occluded) return
     const timer = window.setInterval(() => {
-      void getEmbeddedBrowserUrl().then((actualUrl) => {
+      void getEmbeddedBrowserMeta(currentTabId).then(({ url: actualUrl, title: docTitle }) => {
         if (!actualUrl || actualUrl === 'about:blank') return
-        if (actualUrl !== lastNavUrlRef.current) {
-          lastNavUrlRef.current = actualUrl
+        const cleanTitle = docTitle.trim()
+        const urlChanged = mountedTabUrlsRef.current.get(currentTabId) !== actualUrl
+        if (urlChanged) {
+          mountedTabUrlsRef.current.set(currentTabId, actualUrl)
           setActiveUrl(actualUrl)
+          updateActiveTab(actualUrl, cleanTitle || undefined)
           if (document.activeElement !== inputRef.current) {
             setUrlInput(actualUrl)
           }
+        } else if (cleanTitle) {
+          setTabs((prev) =>
+            prev.map((t) => (t.id === currentTabId && t.title !== cleanTitle ? { ...t, title: cleanTitle } : t)),
+          )
         }
       })
     }, 700)
     return () => window.clearInterval(timer)
-  }, [isTauriEnv, canEmbedNative, occluded])
+  }, [isTauriEnv, canEmbedNative, occluded, currentTabId])
 
   const recordVisit = (url: string, title?: string) => {
     setHistory((prev) => {
@@ -411,6 +538,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
     if (!clean) return
     setUrlInput(clean)
     setActiveUrl(clean)
+    updateActiveTab(clean, title)
     setDropdownOpen(false)
     setReloadNonce((n) => n + 1)
     if (!isSameWorkbenchOrigin(clean)) {
@@ -518,35 +646,87 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
   }
 
   return (
-    <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col bg-slate-50">
-      <div className="shrink-0 px-3 py-2 bg-white border-b border-slate-100 flex items-center gap-1 relative z-30">
+    <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col bg-[#F4F6F9]">
+      <div className="shrink-0 px-2 pt-1 bg-[#F4F6F9] flex items-center gap-1 overflow-x-auto">
+        {tabs.map((tab) => {
+          const isActive = tab.id === resolvedActiveTab?.id
+          return (
+            <div
+              key={tab.id}
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => selectTab(tab.id)}
+              onMouseDown={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault()
+                  closeTab(tab.id)
+                }
+              }}
+              className={`group h-7 max-w-[156px] min-w-[80px] pl-2 pr-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
+                isActive
+                  ? 'bg-white text-slate-900 rounded-t-lg shadow-2xs'
+                  : 'text-slate-500 hover:bg-white/60 hover:text-slate-800 rounded-lg mb-0.5'
+              }`}
+            >
+              <SiteIcon url={tab.url} />
+              <span className="truncate flex-1 text-left">{tab.title || formatHostPath(tab.url)}</span>
+              {(tabs.length > 1 || Boolean(tab.url.trim())) && (
+                <button
+                  type="button"
+                  aria-label="关闭标签页"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    closeTab(tab.id)
+                  }}
+                  className={`w-4 h-4 rounded-full grid place-items-center shrink-0 hover:bg-slate-200/80 text-slate-400 hover:text-slate-700 transition-opacity ${
+                    isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  <X size={10} />
+                </button>
+              )}
+            </div>
+          )
+        })}
+        <Tooltip content="新建浏览器标签页" side="bottom">
+          <button
+            type="button"
+            aria-label="新建浏览器标签页"
+            onClick={() => openNewTab()}
+            className="w-6 h-6 mb-0.5 rounded-full grid place-items-center text-slate-500 hover:bg-white hover:text-slate-900 shrink-0 transition-colors"
+          >
+            <Plus size={13} />
+          </button>
+        </Tooltip>
+      </div>
+      <div className="shrink-0 px-2.5 py-2 bg-white flex items-center gap-1 relative z-30">
         {canEmbedNative && (
-          <>
+          <div className="flex items-center gap-0.5 shrink-0">
             <Tooltip content="后退" side="top">
               <button
                 type="button"
-                onClick={() => void controlEmbeddedBrowser('back')}
+                onClick={() => void controlEmbeddedBrowser('back', currentTabId)}
                 aria-label="后退"
-                className="h-7 w-6 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-900 grid place-items-center shrink-0"
+                className="h-7 w-7 rounded-full border border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900 grid place-items-center shrink-0 transition-colors"
               >
-                <ArrowLeft size={12} />
+                <ArrowLeft size={13} />
               </button>
             </Tooltip>
             <Tooltip content="前进" side="top">
               <button
                 type="button"
-                onClick={() => void controlEmbeddedBrowser('forward')}
+                onClick={() => void controlEmbeddedBrowser('forward', currentTabId)}
                 aria-label="前进"
-                className="h-7 w-6 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-900 grid place-items-center shrink-0"
+                className="h-7 w-7 rounded-full border border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900 grid place-items-center shrink-0 transition-colors"
               >
-                <ArrowRight size={12} />
+                <ArrowRight size={13} />
               </button>
             </Tooltip>
-          </>
+          </div>
         )}
 
-        <div ref={omnibarRef} className="relative flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 h-7 px-2.5 rounded-full border border-slate-200 bg-[#FBFBFC] focus-within:border-slate-400 focus-within:bg-white transition min-w-0">
+        <div ref={omnibarRef} className="relative flex-1 min-w-0 mx-0.5">
+          <div className="flex items-center gap-1.5 h-8 pl-3 pr-1.5 rounded-full border border-transparent bg-[#F3F4F6] hover:bg-[#ECEEF2] focus-within:bg-white focus-within:border-[#4268E8]/40 focus-within:ring-2 focus-within:ring-[#4268E8]/15 transition-all min-w-0">
             <Search size={12} className="text-slate-400 shrink-0" />
             <input
               ref={inputRef}
@@ -600,7 +780,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                   inputRef.current?.focus()
                 }}
                 aria-label="清空输入"
-                className="text-slate-400 hover:text-slate-700"
+                className="w-5 h-5 rounded-full grid place-items-center shrink-0 bg-slate-200/75 text-slate-600 hover:text-slate-900 hover:bg-slate-300/80 transition-colors"
               >
                 <X size={11} />
               </button>
@@ -687,13 +867,13 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
           <button
             type="button"
             onClick={() => {
-              if (canEmbedNative) void controlEmbeddedBrowser('reload')
+              if (canEmbedNative) void controlEmbeddedBrowser('reload', currentTabId)
               else setReloadNonce((n) => n + 1)
             }}
             aria-label="刷新预览页"
-            className="h-7 w-7 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-900 grid place-items-center shrink-0"
+            className="h-7 w-7 rounded-full border border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900 grid place-items-center shrink-0 transition-colors"
           >
-            <RefreshCw size={12} />
+            <RefreshCw size={13} />
           </button>
         </Tooltip>
         <Tooltip content={viewport === 'desktop' ? '当前：桌面端视口（点击切换手机端 390px）' : '当前：手机端视口 390px（点击切回桌面端）'} side="top">
@@ -703,13 +883,13 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
             aria-label="切换预览视口"
             aria-pressed={viewport === 'mobile'}
             title={viewport === 'desktop' ? '桌面端视口' : '手机端视口 (390px)'}
-            className={`h-7 w-7 rounded-lg border grid place-items-center shrink-0 ${
+            className={`h-7 w-7 rounded-full border grid place-items-center shrink-0 transition-colors ${
               viewport === 'mobile'
-                ? 'border-blue-300 bg-blue-50 text-blue-700'
-                : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900'
+                ? 'border-blue-300 bg-[#EEF2FF] text-[#4268E8]'
+                : 'border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900'
             }`}
           >
-            {viewport === 'mobile' ? <Smartphone size={12} /> : <Monitor size={12} />}
+            {viewport === 'mobile' ? <Smartphone size={13} /> : <Monitor size={13} />}
           </button>
         </Tooltip>
         <Tooltip content="在外部浏览器窗口打开" side="top">
@@ -717,9 +897,9 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
             type="button"
             onClick={() => void openNativeBrowserWindow(activeUrl)}
             aria-label="外部打开"
-            className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 shrink-0"
+            className="h-7 w-7 rounded-full border border-slate-200/85 bg-[#F4F6F9] text-slate-600 hover:bg-[#ECEEF2] hover:border-slate-300 hover:text-slate-900 grid place-items-center shrink-0 transition-colors"
           >
-            <ExternalLink size={11} />
+            <ExternalLink size={12} />
           </button>
         </Tooltip>
       </div>
@@ -1027,7 +1207,27 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
               </div>
             )}
 
-            {isNested || isSelfUrl ? (
+            {!hasActiveUrl ? (
+          <div className="w-full h-full bg-white border border-slate-200 rounded-lg p-6 flex flex-col items-center justify-center text-center gap-3">
+            <Globe size={24} className="text-slate-300" />
+            <div>
+              <div className="text-xs font-semibold text-slate-800">新标签页</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">在上方地址栏输入网址或搜索本地文件</div>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-sm">
+              {(history.length > 0 ? history.slice(0, 4).map((h) => h.url) : ['http://localhost:3000/', 'https://github.com']).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => navigate(preset)}
+                  className="px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 font-mono text-[11px] text-slate-600 truncate max-w-[200px]"
+                >
+                  {formatHostPath(preset)}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : isNested || isSelfUrl ? (
           <div className="w-full h-full bg-white border border-slate-200 rounded-lg p-6 flex flex-col items-center justify-center text-center gap-3">
             <AlertTriangle size={22} className="text-amber-500" />
             <div className="text-xs font-semibold text-slate-800">
@@ -1131,13 +1331,17 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
               viewport === 'mobile' ? 'w-[390px] max-w-full' : 'w-full'
             } ${dropdownOpen ? 'hidden' : ''}`}
           >
-            <iframe
-              key={`${activeUrl}-${reloadNonce}`}
-              src={activeUrl}
-              title="StarArk 内置浏览器预览"
-              className="w-full h-full border-0 bg-white block"
-              sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
-            />
+            {tabs
+              .filter((tab) => Boolean(tab.url.trim()))
+              .map((tab) => (
+                <iframe
+                  key={`${tab.id}-${reloadNonce}`}
+                  src={tab.url}
+                  title={`StarArk 内置浏览器预览 - ${tab.title}`}
+                  className={tab.id === currentTabId ? 'w-full h-full border-0 bg-white block' : 'hidden'}
+                  sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+                />
+              ))}
           </div>
         )}
           </>

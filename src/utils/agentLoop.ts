@@ -417,7 +417,13 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
 
   const systemPrompt = [
     `你是 StarArk 本地编码 Agent，当前工作项目为「${repo.name}」(分支: ${repo.branch}, 模式: ${repo.hasGit ? 'Git 仓库' : '普通目录'})。`,
-    `当前写入策略：${writeMode === 'auto' ? '自动写入本地工作区（带备份可回滚）' : '审阅后写入（修改先进入变更审查台，沙箱可在 Worktree 中预演）'}。`,
+    `当前写入策略：${
+      writeMode === 'auto'
+        ? '完全访问权限（自动写入本地工作区并直接执行常规命令，带备份可回滚）'
+        : writeMode === 'smart'
+          ? '帮我批准（常规项目修改自动落盘并留快照，仅对风险命令或外部访问请求批准）'
+          : '请求批准（修改先进入变更审查台，沙箱可在 Worktree 中预演）'
+    }。`,
     ...skillLines,
     ...alignLines,
     '',
@@ -1173,7 +1179,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
           editMap.set(entry.file, entry)
           editedThisTurn = true
           verifiedAfterLastEdit = false
-          if (writeMode === 'auto' || isIsolatedWt) {
+          if (writeMode === 'auto' || writeMode === 'smart' || isIsolatedWt) {
             const firstTouch = !diskWrittenThisRun.has(entry.file)
             const wr = await applyFilePatches(
               execPath,
@@ -1185,7 +1191,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
             )
             if (wr.ok) {
               diskWrittenThisRun.add(entry.file)
-              if (!isIsolatedWt && writeMode === 'auto') autoAppliedThisTurn = true
+              if (!isIsolatedWt && (writeMode === 'auto' || writeMode === 'smart')) autoAppliedThisTurn = true
               toolOutput = isIsolatedWt
                 ? `已在独立 Worktree 沙箱中更新 ${entry.file}（主工作区零污染，完成后待用户点击合入）。`
                 : `已修改并直接写入工作区：${entry.file}`
@@ -1199,7 +1205,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
           onWorkspaceUpdate(rebuilt.files, rebuilt.fileEdits, autoAppliedThisTurn)
           updateLastTrace({
             status: 'ok',
-            detail: `${entry.file}${isIsolatedWt ? ' (Worktree 隔离)' : writeMode === 'auto' ? ' (已落盘)' : ' (待确认)'}`,
+            detail: `${entry.file}${isIsolatedWt ? ' (Worktree 隔离)' : writeMode === 'auto' || writeMode === 'smart' ? ' (已落盘)' : ' (待确认)'}`,
             durationMs: Date.now() - tStart,
           })
         }
@@ -1228,7 +1234,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         editMap.set(file, entry)
         editedThisTurn = true
         verifiedAfterLastEdit = false
-        if (writeMode === 'auto' || isIsolatedWt) {
+        if (writeMode === 'auto' || writeMode === 'smart' || isIsolatedWt) {
           const firstTouch = !diskWrittenThisRun.has(file)
           const wr = await applyFilePatches(
             execPath,
@@ -1240,7 +1246,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
           )
           if (wr.ok) {
             diskWrittenThisRun.add(file)
-            if (!isIsolatedWt && writeMode === 'auto') autoAppliedThisTurn = true
+            if (!isIsolatedWt && (writeMode === 'auto' || writeMode === 'smart')) autoAppliedThisTurn = true
             toolOutput = isIsolatedWt ? `已在独立 Worktree 沙箱中新建 ${file}` : `已新建并写入工作区：${file}`
           } else {
             toolOutput = `写入失败：${wr.message}`
@@ -1252,7 +1258,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         onWorkspaceUpdate(rebuilt.files, rebuilt.fileEdits, autoAppliedThisTurn)
         updateLastTrace({
           status: 'ok',
-          detail: `${file}${isIsolatedWt ? ' (Worktree 隔离)' : writeMode === 'auto' ? ' (已落盘)' : ' (待确认)'}`,
+          detail: `${file}${isIsolatedWt ? ' (Worktree 隔离)' : writeMode === 'auto' || writeMode === 'smart' ? ' (已落盘)' : ' (待确认)'}`,
           durationMs: Date.now() - tStart,
         })
       }
@@ -1373,7 +1379,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
       const targetUrl = String(act.url ?? '').trim()
       const isLocalDev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(targetUrl)
       const descCmd = `browser_${actionName === 'browser_interact' ? 'interact' : 'inspect'} ${targetUrl}`
-      if (!isLocalDev && settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
+      if (!isLocalDev && writeMode !== 'auto' && settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
         const rebuilt = rebuildWorkspaceDiffs(editMap)
         return {
           ok: true,
@@ -1405,7 +1411,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     } else if (actionName === 'ssh_keygen') {
       const email = String(act.email ?? 'starark@local').trim()
       const descCmd = `ssh-keygen -t ed25519 -C "${email}"`
-      if (settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
+      if (writeMode !== 'auto' && settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
         const rebuilt = rebuildWorkspaceDiffs(editMap)
         return {
           ok: true,
@@ -1432,7 +1438,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
       const vis = String(act.visibility ?? 'private') === 'public' ? 'public' : 'private'
       const rUrl = String(act.remoteUrl ?? '').trim()
       const descCmd = rUrl ? `git remote add origin ${rUrl} && git push -u origin HEAD` : `gh repo create ${rName} --${vis} --source=. --push`
-      if (settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
+      if (writeMode !== 'auto' && settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
         const rebuilt = rebuildWorkspaceDiffs(editMap)
         return {
           ok: true,

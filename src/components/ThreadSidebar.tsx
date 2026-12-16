@@ -151,8 +151,8 @@ export default function ThreadSidebar({
         data-thread-id={t.id}
         className={`group relative rounded-lg transition ${
           active
-            ? 'bg-[#EEF2FF] text-[#4268E8] ring-1 ring-[#C7D2FE]/80'
-            : 'hover:bg-slate-100/80'
+            ? 'bg-white text-[#4268E8] shadow-xs ring-1 ring-slate-200/70'
+            : 'hover:bg-white/60'
         }`}
       >
         {renamingId === t.id ? (
@@ -172,7 +172,7 @@ export default function ThreadSidebar({
         ) : (
           <button
             onClick={() => { onSelectThread(t.id); onCloseMobile?.() }}
-            className="w-full text-left px-2 py-1.5 flex items-center gap-1.5 min-w-0"
+            className={`w-full text-left px-2 py-1.5 flex items-center gap-1.5 min-w-0 ${menuOpen ? 'pr-14' : 'group-hover:pr-14'}`}
           >
             {isRunning ? (
               <Loader2 size={13} className="animate-spin text-[#4268E8] shrink-0" />
@@ -189,27 +189,26 @@ export default function ThreadSidebar({
               {t.title || '新对话'}
             </span>
             {!hideRepoName && t.repoName && (
-              <span className="text-[10px] font-mono text-slate-400 shrink-0 max-w-[54px] truncate group-hover:hidden">
+              <span className={`text-[10px] font-mono text-slate-400 shrink-0 max-w-[54px] truncate ${menuOpen ? 'hidden' : 'group-hover:hidden'}`}>
                 {t.repoName}
               </span>
             )}
             {t.worktreeIsolated === false && !t.worktreePath && (
-              <span className="text-[9px] font-mono px-1 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0 group-hover:hidden">
+              <span className={`text-[9px] font-mono px-1 rounded bg-slate-100 text-slate-500 border border-slate-200 shrink-0 ${menuOpen ? 'hidden' : 'group-hover:hidden'}`}>
                 直写
               </span>
             )}
-            {t.files.length > 0 && (
-              <span className={`text-[10px] font-mono px-1 rounded shrink-0 group-hover:hidden ${isPending ? 'bg-amber-50 text-amber-700' : isApplied ? 'bg-emerald-50 text-emerald-700' : 'text-slate-400'}`}>
-                {t.files.length}
-              </span>
-            )}
-            <span className="text-[10px] font-mono text-slate-400 shrink-0 group-hover:hidden">
+            <span className={`text-[10px] font-mono text-slate-400 shrink-0 ${menuOpen ? 'hidden' : 'group-hover:hidden'}`}>
               {t.updatedAt.slice(0, 5)}
             </span>
           </button>
         )}
 
-        <div className={`absolute right-1 top-1 flex items-center gap-0.5 transition ${menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+        <div
+          className={`absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded-lg bg-white/95 border border-slate-200/80 shadow-sm p-0.5 transition-opacity ${
+            menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
+          }`}
+        >
           <Tooltip content="更多操作 (置顶/分享/归档/删除)">
             <button
               type="button"
@@ -218,7 +217,7 @@ export default function ThreadSidebar({
                 setMenuThreadId(menuOpen ? null : t.id)
               }}
               aria-label="对话更多操作"
-              className="p-1 rounded text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition"
+              className="w-5 h-5 grid place-items-center rounded-md text-slate-600 hover:text-slate-950 hover:bg-slate-100 transition-colors"
             >
               <MoreHorizontal size={13} />
             </button>
@@ -231,9 +230,9 @@ export default function ThreadSidebar({
                 onDeleteThread(t.id)
               }}
               aria-label="移除对话"
-              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+              className="w-5 h-5 grid place-items-center rounded-md text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition-colors"
             >
-              <X size={12} />
+              <X size={13} />
             </button>
           </Tooltip>
         </div>
@@ -361,7 +360,7 @@ export default function ThreadSidebar({
             : sidebarWidth
               ? 'hidden md:flex md:relative'
               : 'hidden md:flex md:relative md:w-[228px] lg:w-[244px]'
-      } shrink-0 border-r border-slate-200/90 bg-white flex-col`}
+      } shrink-0 bg-[#F5F6F8] flex-col`}
     >
       {!mobileOpen && !collapsed && (
         <div
@@ -375,9 +374,9 @@ export default function ThreadSidebar({
               localStorage.removeItem('starark_sidebar_width')
             } catch { /* ignore */ }
           }}
-          className="hidden md:flex justify-start absolute inset-y-0 right-0 w-1.5 translate-x-full cursor-col-resize z-20 group"
+          className="hidden md:flex justify-center items-stretch absolute inset-y-4 -right-1 translate-x-1/2 w-2.5 cursor-col-resize z-20 group"
         >
-          <div className="w-[2px] h-full bg-transparent group-hover:bg-blue-500/60 transition-colors" />
+          <div className="w-[2px] h-full rounded-full bg-transparent group-hover:bg-blue-500/60 transition-colors" />
         </div>
       )}
       <div className="px-3 pt-3 pb-2 space-y-2">
@@ -407,7 +406,7 @@ export default function ThreadSidebar({
             value={threadQuery}
             onChange={(e) => setThreadQuery(e.target.value)}
             placeholder="搜索项目或任务"
-            className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-200 bg-[#F6F7F9] focus:bg-white focus:border-[#4268E8] text-[12px] text-slate-700 placeholder:text-slate-400 outline-none transition"
+            className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-200/80 bg-white/90 focus:bg-white focus:border-[#4268E8] text-[12px] text-slate-700 placeholder:text-slate-400 outline-none transition"
           />
           {threadQuery ? (
             <button
@@ -423,51 +422,54 @@ export default function ThreadSidebar({
           )}
         </div>
 
-        <div className="grid grid-cols-4 rounded-lg border border-slate-200/80 bg-[#F6F7F9] p-0.5 text-[11px] font-medium">
-          <button
-            onClick={() => setFilter('all')}
-            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            全部{activeThreads.length > 0 ? ` ${activeThreads.length}` : ''}
-          </button>
-          <button
-            onClick={() => setFilter('running')}
-            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'running' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            运行{runningCount > 0 ? ` ${runningCount}` : ''}
-          </button>
-          <button
-            onClick={() => setFilter('pending')}
-            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'pending' ? 'bg-white text-amber-700 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            待改{pendingCount > 0 ? ` ${pendingCount}` : ''}
-          </button>
-          <button
-            onClick={() => setFilter('archived')}
-            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'archived' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            归档{archivedThreads.length > 0 ? ` ${archivedThreads.length}` : ''}
-          </button>
+        <div className="flex items-center gap-1.5">
+          <div className="flex-1 min-w-0 grid grid-cols-4 rounded-lg bg-[#EAECEF] p-0.5 text-[11px] font-medium">
+            <button
+              onClick={() => setFilter('all')}
+              className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+            >
+              全部{activeThreads.length > 0 ? ` ${activeThreads.length}` : ''}
+            </button>
+            <button
+              onClick={() => setFilter('running')}
+              className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'running' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+            >
+              运行{runningCount > 0 ? ` ${runningCount}` : ''}
+            </button>
+            <button
+              onClick={() => setFilter('pending')}
+              className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'pending' ? 'bg-white text-amber-700 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+            >
+              待改{pendingCount > 0 ? ` ${pendingCount}` : ''}
+            </button>
+            <button
+              onClick={() => setFilter('archived')}
+              className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'archived' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+            >
+              归档{archivedThreads.length > 0 ? ` ${archivedThreads.length}` : ''}
+            </button>
+          </div>
+          {filter !== 'archived' && repos.length > 0 && (
+            <Tooltip content={groupByRepo ? '当前：按项目分组（点击切换为时间序）' : '当前：按时间平铺（点击切换为按项目分组）'}>
+              <button
+                type="button"
+                onClick={() => setGroupByRepo((v) => !v)}
+                aria-label={groupByRepo ? '切换为按时间平铺列表' : '切换为按项目分组'}
+                className={`h-7 w-7 shrink-0 grid place-items-center rounded-lg border transition-colors ${
+                  groupByRepo
+                    ? 'border-slate-200/90 bg-white text-slate-700 hover:text-slate-950 shadow-xs'
+                    : 'border-slate-200/80 bg-[#F6F7F9] text-slate-500 hover:bg-white hover:text-slate-900'
+                }`}
+              >
+                {groupByRepo ? <Layers size={13} /> : <List size={13} />}
+              </button>
+            </Tooltip>
+          )}
         </div>
       </div>
 
       <div className="px-3 flex-1 overflow-y-auto space-y-4 pb-3">
         <div>
-          <div className="px-1 mb-1.5 text-[11px] font-semibold text-slate-500 flex items-center justify-between gap-1">
-            <span>{filter === 'archived' ? '已归档对话' : '对话与任务'}</span>
-            {filter !== 'archived' && repos.length > 0 && (
-              <Tooltip content={groupByRepo ? '切换为按时间平铺列表' : '切换为按项目分组（多项目并行更清晰）'}>
-                <button
-                  type="button"
-                  onClick={() => setGroupByRepo((v) => !v)}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-[10px] font-normal text-slate-600 hover:text-slate-900"
-                >
-                  {groupByRepo ? <Layers size={10} /> : <List size={10} />}
-                  <span>{groupByRepo ? '按项目' : '时间序'}</span>
-                </button>
-              </Tooltip>
-            )}
-          </div>
           {useGrouped ? (
             <div className="space-y-2.5">
               {pinnedThreads.length > 0 && (
@@ -485,7 +487,7 @@ export default function ThreadSidebar({
                 const isRenamingRepo = renamingRepoId === repo.id
                 return (
                   <div key={repo.id} className="space-y-0.5">
-                    <div className="group/repo flex items-center justify-between gap-1 px-1 py-0.5 rounded hover:bg-slate-200/50 text-[12px] font-semibold text-slate-600">
+                    <div className="group/repo flex items-center justify-between gap-1 min-h-[32px] px-1.5 rounded-lg hover:bg-slate-200/60 text-[12px] font-semibold text-slate-600 transition-colors">
                       {isRenamingRepo ? (
                         <input
                           autoFocus
@@ -505,14 +507,14 @@ export default function ThreadSidebar({
                               setRenamingRepoId(null)
                             }
                           }}
-                          className="flex-1 min-w-0 h-5 px-1.5 rounded border border-slate-300 bg-white text-[11px] font-mono text-slate-900 outline-none"
+                          className="flex-1 min-w-0 h-6 px-1.5 rounded border border-slate-300 bg-white text-[11px] font-mono text-slate-900 outline-none"
                         />
                       ) : (
-                        <Tooltip content={`${repo.name} · ${repo.path}`}>
+                        <Tooltip content={`${repo.name} · ${repo.path}`} side="top" className="flex-1 min-w-0">
                           <button
                             type="button"
                             onClick={() => toggleRepoCollapse(repo.id)}
-                            className="inline-flex items-center gap-1 min-w-0 flex-1 text-left"
+                            className="w-full min-h-[32px] py-1.5 px-0.5 inline-flex items-center gap-1.5 min-w-0 text-left"
                           >
                             {isRepoCollapsed ? <ChevronRight size={13} className="text-slate-400 shrink-0" /> : <ChevronDown size={13} className="text-slate-400 shrink-0" />}
                             <FolderGit2 size={13} className="text-slate-400 shrink-0" />
@@ -523,7 +525,7 @@ export default function ThreadSidebar({
                       )}
                       <div className="flex items-center gap-0.5 shrink-0">
                         {onRenameRepo && !isRenamingRepo && (
-                          <Tooltip content="自定义项目显示名称">
+                          <Tooltip content="自定义项目显示名称" side="top">
                             <button
                               type="button"
                               onClick={() => {
@@ -531,20 +533,20 @@ export default function ThreadSidebar({
                                 setRepoRenameText(repo.name)
                               }}
                               aria-label={`重命名 ${repo.name}`}
-                              className="opacity-0 group-hover/repo:opacity-100 p-0.5 rounded hover:bg-slate-200/80 text-slate-400 hover:text-slate-900 transition-opacity"
+                              className="opacity-0 group-hover/repo:opacity-100 w-6 h-6 grid place-items-center rounded-md hover:bg-slate-200/80 text-slate-400 hover:text-slate-900 transition-opacity"
                             >
-                              <Pencil size={10} />
+                              <Pencil size={11} />
                             </button>
                           </Tooltip>
                         )}
-                        <Tooltip content={`在 ${repo.name} 中新建对话`}>
+                        <Tooltip content={`在 ${repo.name} 中新建对话`} side="top">
                           <button
                             type="button"
                             onClick={() => { onNewThreadForRepo(repo.id); onCloseMobile?.() }}
                             aria-label={`在 ${repo.name} 中新建对话`}
-                            className="p-0.5 rounded hover:bg-slate-200/80 text-slate-500 hover:text-slate-900 shrink-0"
+                            className="w-6 h-6 grid place-items-center rounded-md hover:bg-slate-200/80 text-slate-500 hover:text-slate-900 shrink-0"
                           >
-                            <Plus size={12} />
+                            <Plus size={13} />
                           </button>
                         </Tooltip>
                       </div>
@@ -583,7 +585,7 @@ export default function ThreadSidebar({
           )}
         </div>
 
-        <div className="pt-1 border-t border-slate-200/60">
+        <div className="pt-2">
           <div className="flex items-center px-1 py-1 text-[12px] font-semibold text-slate-600">
             <button
               type="button"
@@ -640,7 +642,7 @@ export default function ThreadSidebar({
         </div>
       </div>
 
-      <div className="h-11 shrink-0 border-t border-slate-200/80 px-2.5 flex items-center justify-between gap-1 bg-white">
+      <div className="h-11 shrink-0 px-2.5 flex items-center justify-between gap-1 bg-[#F5F6F8]">
         <Tooltip content="模型与安全设置" side="top" shortcut={formatShortcutLabel('Mod+,')}>
           <button
             type="button"

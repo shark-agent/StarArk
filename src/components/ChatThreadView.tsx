@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { BranchPopover } from './BranchPopover'
 import { Tooltip } from './ui/Tooltip'
 import { StarArkLogo } from './ui/StarArkLogo'
@@ -39,6 +40,7 @@ import {
   Plus,
   Rocket,
   RotateCcw,
+  Settings,
   Share2,
   Shield,
   ShieldCheck,
@@ -402,8 +404,10 @@ export default function ChatThreadView({
   const [changedOpen, setChangedOpen] = useState(false)
   const [titleMenuOpen, setTitleMenuOpen] = useState(false)
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false)
+  const [approvalMenuOpen, setApprovalMenuOpen] = useState(false)
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [modelSearch, setModelSearch] = useState('')
+  const modelListRef = useRef<HTMLDivElement>(null)
   const [attachedImages, setAttachedImages] = useState<ImageAttachment[]>([])
   const [previewImg, setPreviewImg] = useState<ImageAttachment | null>(null)
   const [dragOver, setDragOver] = useState(false)
@@ -419,16 +423,30 @@ export default function ChatThreadView({
   }
 
   useEffect(() => {
-    setBrowserOccluded('chat-popover', titleMenuOpen || toolsMenuOpen || modelMenuOpen || ctxMenuOpen)
+    setBrowserOccluded('chat-popover', titleMenuOpen || toolsMenuOpen || approvalMenuOpen || modelMenuOpen || ctxMenuOpen)
     return () => setBrowserOccluded('chat-popover', false)
-  }, [titleMenuOpen, toolsMenuOpen, modelMenuOpen, ctxMenuOpen])
+  }, [titleMenuOpen, toolsMenuOpen, approvalMenuOpen, modelMenuOpen, ctxMenuOpen])
 
   useEffect(() => {
-    if (!titleMenuOpen && !toolsMenuOpen && !modelMenuOpen) return
-    const close = () => { setTitleMenuOpen(false); setToolsMenuOpen(false); setModelMenuOpen(false) }
+    if (!titleMenuOpen && !toolsMenuOpen && !approvalMenuOpen && !modelMenuOpen) return
+    const close = () => {
+      setTitleMenuOpen(false)
+      setToolsMenuOpen(false)
+      setApprovalMenuOpen(false)
+      setModelMenuOpen(false)
+    }
     window.addEventListener('click', close)
     return () => window.removeEventListener('click', close)
-  }, [titleMenuOpen, toolsMenuOpen, modelMenuOpen])
+  }, [titleMenuOpen, toolsMenuOpen, approvalMenuOpen, modelMenuOpen])
+
+  useEffect(() => {
+    if (!modelMenuOpen) return
+    const id = window.requestAnimationFrame(() => {
+      const activeEl = modelListRef.current?.querySelector<HTMLElement>('[data-active-model="true"]')
+      activeEl?.scrollIntoView({ block: 'center' })
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [modelMenuOpen])
 
   const ctxStats = useMemo(
     () =>
@@ -442,8 +460,78 @@ export default function ChatThreadView({
     [thread, settings, skills, input, mentionedFiles],
   )
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [activeTurnId, setActiveTurnId] = useState<string>('')
+  const [hoveredTurn, setHoveredTurn] = useState<{ id: string; top: number; left: number } | null>(null)
+
+  const turnItems = useMemo(() => {
+    const list: { id: string; index: number; userText: string; assistantText: string; time: string }[] = []
+    for (let i = 0; i < thread.messages.length; i++) {
+      const m = thread.messages[i]
+      if (m.role !== 'user') continue
+      const next = thread.messages[i + 1]
+      const imgNote = m.images?.length ? ` (${m.images.length} image attachment${m.images.length > 1 ? 's' : ''})` : ''
+      const userText = `${(m.content || '').trim()}${imgNote}`.trim() || '（空消息）'
+      const rawAssistant = next?.role === 'assistant' ? (next.content || next.error || '') : ''
+      const assistantText = rawAssistant
+        .replace(/```[\s\S]*?```/g, ' [代码] ')
+        .replace(/[#>*_`]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+      list.push({
+        id: m.id,
+        index: list.length + 1,
+        userText,
+        assistantText,
+        time: m.time || '',
+      })
+    }
+    return list
+  }, [thread.messages])
+
+  useEffect(() => {
+    setHoveredTurn(null)
+    if (turnItems.length === 0) {
+      setActiveTurnId('')
+      return
+    }
+    setActiveTurnId((prev) => (prev && turnItems.some((t) => t.id === prev) ? prev : turnItems[turnItems.length - 1].id))
+  }, [thread.id, turnItems])
+
+  useEffect(() => {
+    const container = scrollContainerRef.current
+    if (!container || turnItems.length === 0) return
+    let rafId: number | null = null
+    const syncActiveTurn = () => {
+      rafId = null
+      const { scrollTop, clientHeight, scrollHeight } = container
+      if (scrollTop + clientHeight >= scrollHeight - 24) {
+        setActiveTurnId(turnItems[turnItems.length - 1].id)
+        return
+      }
+      const containerTop = container.getBoundingClientRect().top
+      const threshold = containerTop + clientHeight * 0.42
+      let current = turnItems[0].id
+      for (const item of turnItems) {
+        const el = container.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(item.id)}"]`)
+        if (el && el.getBoundingClientRect().top <= threshold) {
+          current = item.id
+        }
+      }
+      setActiveTurnId(current)
+    }
+    const onScroll = () => {
+      if (rafId === null) rafId = window.requestAnimationFrame(syncActiveTurn)
+    }
+    syncActiveTurn()
+    container.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+      container.removeEventListener('scroll', onScroll)
+    }
+  }, [turnItems])
 
   const route = settings.routes.coding
   const prov = settings.providers.find((p) => p.id === route.providerId && p.enabled)
@@ -572,11 +660,25 @@ export default function ChatThreadView({
     textareaRef.current?.focus()
   }
 
-  const submit = () => {
+  const submit = async () => {
     const trimmed = input.trim()
-    if ((!trimmed && attachedImages.length === 0) || running || !repo || !modelReady) return
+    if ((!trimmed && attachedImages.length === 0) || running || enhancing || !repo || !modelReady) return
+    let finalText = trimmed
+    if (settings.autoEnhancePrompt && trimmed.length >= 4 && !termPreview) {
+      setEnhancing(true)
+      try {
+        const res = await enhancePromptWithTerminology(trimmed, settings)
+        if (res.ok && res.enhanced?.trim()) {
+          finalText = res.enhanced.trim()
+        }
+      } catch {
+        // 润色异常时回退原文发送
+      } finally {
+        setEnhancing(false)
+      }
+    }
     onSend({
-      text: trimmed || '请分析我附加的图片并给出修改建议。',
+      text: finalText || '请分析我附加的图片并给出修改建议。',
       mentionedFiles,
       images: attachedImages.length > 0 ? attachedImages : undefined,
       skill: activeSkill,
@@ -609,7 +711,7 @@ export default function ChatThreadView({
 
   return (
     <main className="flex-1 min-w-0 overflow-hidden flex flex-col bg-white">
-      <div className="h-10 shrink-0 px-3 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-2">
+      <div className="h-12 shrink-0 px-3 sm:px-3.5 bg-white flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 relative">
           <Tooltip content="点击管理对话（重命名 / 置顶 / 分享 / 归档 / 删除）" className="min-w-0 shrink">
             <button
@@ -715,7 +817,7 @@ export default function ChatThreadView({
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {thread.usageTotal && (thread.usageTotal.inputTokens > 0 || thread.usageTotal.outputTokens > 0) && (() => {
             const totalTok = thread.usageTotal.inputTokens + thread.usageTotal.outputTokens
             const { cost, currency } = computeUsageCost(thread.usageTotal, route.model, prov)
@@ -723,7 +825,7 @@ export default function ChatThreadView({
               <Tooltip
                 content={`输入 ${thread.usageTotal.inputTokens} / 输出 ${thread.usageTotal.outputTokens}（${thread.usageTotal.calls} 次调用${thread.usageTotal.estimated ? '，含局部估算' : ''}）`}
               >
-                <span className={`${inspectorOpen ? 'hidden 2xl:inline-flex' : 'hidden md:inline-flex'} items-center gap-1 h-7 px-2 rounded-md border border-slate-200 bg-[#FBFBFC] text-[10.5px] font-mono text-slate-500 whitespace-nowrap shrink-0`}>
+                <span className={`${inspectorOpen ? 'hidden 2xl:inline-flex' : 'hidden md:inline-flex'} items-center gap-1 h-6 px-2.5 rounded-full bg-slate-100/80 text-[10.5px] font-mono text-slate-500 whitespace-nowrap shrink-0`}>
                   <Coins size={11} className="text-amber-500 shrink-0" />
                   <span>{thread.usageTotal.estimated ? '~' : ''}{formatTokenCount(totalTok)} · {formatCost(cost, currency)}</span>
                 </span>
@@ -736,56 +838,134 @@ export default function ChatThreadView({
               <button
                 type="button"
                 onClick={onRestoreSnapshot}
-                className="h-7 px-2 rounded-md border border-amber-200 bg-amber-50 text-[11px] text-amber-800 hover:bg-amber-100 inline-flex items-center gap-1 whitespace-nowrap"
+                className="h-7 px-2.5 rounded-lg border border-amber-200/90 bg-amber-50/90 text-[11px] font-medium text-amber-800 hover:bg-amber-100 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
               >
                 <RotateCcw size={11} />
                 <span>还原快照</span>
               </button>
             </Tooltip>
           )}
-          {!inspectorOpen && onOpenFiles && (
-            <Tooltip content="打开右侧项目文件树（查看 / 搜索 / 引用 / 编辑）">
-              <button
-                type="button"
-                onClick={onOpenFiles}
-                aria-label="打开文件树"
-                className="h-7 px-2 rounded-md border border-slate-200 bg-white text-[11px] text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1 whitespace-nowrap"
-              >
-                <FolderTree size={12} />
-                <span className="hidden md:inline">Files</span>
-              </button>
-            </Tooltip>
-          )}
-          {!inspectorOpen && onOpenBrowser && (
-            <Tooltip content="打开右侧内置 Browser 预览窗格">
-              <button
-                type="button"
-                onClick={onOpenBrowser}
-                aria-label="打开 Browser 预览"
-                className="h-7 px-2 rounded-md border border-slate-200 bg-white text-[11px] text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1 whitespace-nowrap"
-              >
-                <Globe size={12} />
-                <span className="hidden md:inline">Browser</span>
-              </button>
-            </Tooltip>
-          )}
           {!inspectorOpen && (
-            <Tooltip content="打开右侧变更审查台" side="bottom">
-              <button
-                type="button"
-                onClick={onOpenReview ?? onToggleInspector}
-                aria-label="打开变更审查台"
-                className="h-7 px-2 sm:px-2.5 rounded-md border border-slate-200 bg-white text-[11px] text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <PanelRightOpen size={12} />
-                <span className="hidden sm:inline">Review{thread.files.length > 0 ? ` (${thread.files.length})` : ''}</span>
-              </button>
-            </Tooltip>
+            <div className="inline-flex items-center h-7 p-0.5 rounded-lg border border-slate-200/90 bg-[#F6F7F9]">
+              {onOpenFiles && (
+                <Tooltip content="打开右侧项目文件树（查看 / 搜索 / 引用 / 编辑）">
+                  <button
+                    type="button"
+                    onClick={onOpenFiles}
+                    aria-label="打开文件树"
+                    className="h-6 px-2 rounded-md text-[11px] font-medium text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-sm inline-flex items-center gap-1 whitespace-nowrap transition-all"
+                  >
+                    <FolderTree size={12} className="text-slate-500" />
+                    <span className="hidden md:inline">Files</span>
+                  </button>
+                </Tooltip>
+              )}
+              {onOpenBrowser && (
+                <Tooltip content="打开右侧内置 Browser 预览窗格">
+                  <button
+                    type="button"
+                    onClick={onOpenBrowser}
+                    aria-label="打开 Browser 预览"
+                    className="h-6 px-2 rounded-md text-[11px] font-medium text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-sm inline-flex items-center gap-1 whitespace-nowrap transition-all"
+                  >
+                    <Globe size={12} className="text-slate-500" />
+                    <span className="hidden md:inline">Browser</span>
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip content="打开右侧变更审查台" side="bottom">
+                <button
+                  type="button"
+                  onClick={onOpenReview ?? onToggleInspector}
+                  aria-label="打开变更审查台"
+                  className="h-6 px-2 sm:px-2.5 rounded-md text-[11px] font-medium text-slate-700 hover:bg-white hover:text-slate-950 hover:shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap transition-all"
+                >
+                  <PanelRightOpen size={12} className="text-slate-500" />
+                  <span className="hidden sm:inline">Review</span>
+                  {thread.files.length > 0 && (
+                    <span className="px-1.5 py-px rounded-full bg-[#EEF2FF] text-[#4268E8] text-[10px] font-mono font-semibold leading-none">
+                      {thread.files.length}
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
+            </div>
           )}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 sm:py-6">
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {repo && turnItems.length > 0 && (
+          <nav
+            aria-label="对话轮次导航"
+            className="absolute left-2 top-1/2 -translate-y-1/2 z-20 hidden sm:flex flex-col items-center gap-0.5 max-h-[60%] overflow-y-auto py-1"
+          >
+            {turnItems.map((turn) => {
+              const isActive = turn.id === activeTurnId
+              const isHovered = hoveredTurn?.id === turn.id
+              return (
+                <button
+                  key={turn.id}
+                  type="button"
+                  aria-label={`跳转到第 ${turn.index} 轮对话`}
+                  onMouseEnter={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    const top = Math.max(56, Math.min(rect.top - 16, window.innerHeight - 150))
+                    setHoveredTurn({ id: turn.id, top, left: rect.right + 10 })
+                  }}
+                  onMouseLeave={() => setHoveredTurn((prev) => (prev?.id === turn.id ? null : prev))}
+                  onClick={() => {
+                    setActiveTurnId(turn.id)
+                    const el = scrollContainerRef.current?.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(turn.id)}"]`)
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }}
+                  className="w-4 h-3.5 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <span
+                    className={`rounded-full transition-all ${
+                      isActive
+                        ? 'w-2 h-2 bg-slate-900'
+                        : isHovered
+                          ? 'w-2 h-2 bg-slate-500'
+                          : 'w-1.5 h-1.5 bg-slate-300'
+                    }`}
+                  />
+                </button>
+              )
+            })}
+          </nav>
+        )}
+
+        {hoveredTurn &&
+          (() => {
+            const turn = turnItems.find((t) => t.id === hoveredTurn.id)
+            if (!turn) return null
+            return createPortal(
+              <div
+                style={{ top: hoveredTurn.top, left: hoveredTurn.left }}
+                className="fixed z-50 w-72 max-w-[calc(100vw-48px)] rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-xl p-3 pointer-events-none fade-up"
+              >
+                <div className="text-[12px] font-semibold text-slate-900 line-clamp-2 leading-snug">
+                  {turn.userText}
+                </div>
+                {turn.assistantText && (
+                  <div className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed mt-1">
+                    {turn.assistantText}
+                  </div>
+                )}
+                <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[10.5px] font-mono text-slate-400">
+                  <span>{turn.index} of {turnItems.length}</span>
+                  {turn.time && <span>{turn.time}</span>}
+                </div>
+              </div>,
+              document.body,
+            )
+          })()}
+
+        <div
+          ref={scrollContainerRef}
+          className={`flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 sm:py-6 ${repo && turnItems.length > 0 ? 'sm:pl-8' : ''}`}
+        >
         {!repo ? (
           <div className="h-full flex items-center justify-center">
             <div className="max-w-[460px] w-full rounded-2xl border border-slate-200 bg-[#FBFBFC] p-7 text-center space-y-4">
@@ -1211,9 +1391,10 @@ export default function ChatThreadView({
             <div ref={bottomRef} />
           </div>
         )}
+        </div>
       </div>
 
-      <div className="shrink-0 px-3 sm:px-5 pb-3 sm:pb-4 pt-2 border-t border-slate-100 bg-white">
+      <div className="shrink-0 px-3 sm:px-5 pb-3 sm:pb-4 pt-1 bg-white">
         <div className="max-w-[740px] mx-auto relative">
           {termPreview && (
             <div className="mb-2 rounded-xl border border-slate-200 bg-[#FBFBFC] p-3.5 space-y-2 shadow-sm fade-up">
@@ -1476,49 +1657,61 @@ export default function ChatThreadView({
                 e.target.value = ''
               }}
             />
-            {repoFiles.includes('src-tauri/tauri.conf.json') && thread.writeMode === 'auto' && (
-              <div className="px-3.5 py-1.5 bg-blue-50/70 border-b border-blue-100 text-[11px] text-blue-800 flex items-center justify-between gap-2">
-                <span className="truncate">
-                  正在以「自动写入」修改工作台自身源码：若触发页面重载，断点续传会自动接续任务（推荐用「审阅后写入」在 Worktree 无刷新验证）。
+            {repoFiles.includes('src-tauri/tauri.conf.json') && (thread.writeMode === 'auto' || thread.writeMode === 'smart') && !(thread.worktreeIsolated || thread.worktreePath) && (
+              <div className="px-3.5 py-1.5 bg-amber-50/75 border-b border-amber-100/90 text-[11px] text-amber-800/90 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 min-w-0 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                  <span className="truncate">正在直改工作台源码：若触发热重载，断点续传会自动接续任务</span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeWriteMode('patch')}
+                  className="shrink-0 text-[10.5px] font-medium text-amber-900 hover:underline whitespace-nowrap"
+                >
+                  切回请求批准
+                </button>
               </div>
             )}
             {(activeSkill || mentionedFiles.length > 0 || thread.alignFirst || thread.multiAgent || thread.worktreeIsolated || thread.worktreePath) && (
-              <div className="px-3.5 pt-2 flex flex-wrap gap-1.5">
+              <div className="px-3.5 pt-2.5 flex flex-wrap items-center gap-1.5">
                 {activeSkill && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
-                    <Zap size={10} /> /{activeSkill.name}
-                    <button type="button" onClick={() => setSelectedSkillId('')} className="hover:text-rose-600"><X size={10} /></button>
+                  <span className="inline-flex items-center gap-1.5 h-6 pl-2.5 pr-1.5 rounded-full bg-emerald-50/90 border border-emerald-200/80 text-[11px] font-medium text-emerald-700">
+                    <Zap size={10} className="shrink-0" />
+                    <span>/{activeSkill.name}</span>
+                    <button type="button" onClick={() => setSelectedSkillId('')} className="w-3.5 h-3.5 rounded-full hover:bg-emerald-200/60 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 )}
                 {thread.alignFirst && onToggleAlignFirst && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] text-blue-700">
-                    <Compass size={10} /> 先对齐
-                    <button type="button" onClick={onToggleAlignFirst} className="hover:text-rose-600"><X size={10} /></button>
+                  <span className="inline-flex items-center gap-1.5 h-6 pl-2.5 pr-1.5 rounded-full bg-[#EEF2FF]/80 border border-[#C7D2FE]/80 text-[11px] font-medium text-[#4268E8]">
+                    <Compass size={10} className="shrink-0" />
+                    <span>先对齐</span>
+                    <button type="button" onClick={onToggleAlignFirst} className="w-3.5 h-3.5 rounded-full hover:bg-blue-200/60 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 )}
                 {thread.multiAgent && onToggleMultiAgent && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] text-blue-700">
-                    <Users size={10} /> 多 Agent 加速
-                    <button type="button" onClick={onToggleMultiAgent} className="hover:text-rose-600"><X size={10} /></button>
+                  <span className="inline-flex items-center gap-1.5 h-6 pl-2.5 pr-1.5 rounded-full bg-[#EEF2FF]/80 border border-[#C7D2FE]/80 text-[11px] font-medium text-[#4268E8]">
+                    <Users size={10} className="shrink-0" />
+                    <span>多 Agent 加速</span>
+                    <button type="button" onClick={onToggleMultiAgent} className="w-3.5 h-3.5 rounded-full hover:bg-blue-200/60 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 )}
                 {(thread.worktreeIsolated || thread.worktreePath) && onToggleWorktreeIsolated && (
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${
+                    className={`inline-flex items-center gap-1.5 h-6 pl-2.5 pr-1.5 rounded-full border text-[11px] font-medium ${
                       thread.messages.length === 0 && !thread.worktreePath
-                        ? 'bg-slate-100 border-slate-200 text-slate-600'
-                        : 'bg-blue-50 border-blue-200 text-blue-700'
+                        ? 'bg-slate-100/90 border-slate-200/80 text-slate-600'
+                        : 'bg-[#EEF2FF]/80 border-[#C7D2FE]/80 text-[#4268E8]'
                     }`}
                   >
-                    <Shield size={10} /> Worktree 隔离
-                    <button type="button" onClick={onToggleWorktreeIsolated} aria-label="关闭 Worktree 隔离" className="hover:text-rose-600"><X size={10} /></button>
+                    <Shield size={10} className="shrink-0" />
+                    <span>Worktree 隔离</span>
+                    <button type="button" onClick={onToggleWorktreeIsolated} aria-label="关闭 Worktree 隔离" className="w-3.5 h-3.5 rounded-full hover:bg-slate-200/70 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 )}
                 {mentionedFiles.map((f) => (
-                  <span key={f} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-mono text-slate-700">
-                    @{f}
-                    <button type="button" onClick={() => setMentionedFiles((p) => p.filter((x) => x !== f))} aria-label={`移除文件 ${f}`} className="hover:text-rose-600"><X size={10} /></button>
+                  <span key={f} className="inline-flex items-center gap-1.5 h-6 pl-2.5 pr-1.5 rounded-full bg-slate-100/90 border border-slate-200/70 text-[11px] font-mono text-slate-700">
+                    <span>@{f}</span>
+                    <button type="button" onClick={() => setMentionedFiles((p) => p.filter((x) => x !== f))} aria-label={`移除文件 ${f}`} className="w-3.5 h-3.5 rounded-full hover:bg-slate-200/80 hover:text-rose-600 grid place-items-center transition-colors"><X size={9.5} /></button>
                   </span>
                 ))}
               </div>
@@ -1592,101 +1785,229 @@ export default function ChatThreadView({
                       disabled={!repo}
                       onClick={(e) => { e.stopPropagation(); setToolsMenuOpen((v) => !v) }}
                       aria-label="工具与模式菜单"
-                      className="w-7 h-7 rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 grid place-items-center transition disabled:opacity-40"
+                      className="w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 grid place-items-center transition disabled:opacity-40"
                     >
-                      <Plus size={14} />
+                      <Plus size={15} />
                     </button>
                   </Tooltip>
 
                   {toolsMenuOpen && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute left-0 bottom-9 z-40 w-52 rounded-xl border border-slate-200 bg-white shadow-xl p-1 text-xs text-slate-700 fade-up"
+                      className="absolute left-0 bottom-9 z-40 w-60 rounded-2xl border border-slate-200/80 bg-white shadow-[0_12px_36px_-8px_rgba(15,23,42,0.14)] p-1.5 text-[12.5px] text-slate-700 fade-up"
                     >
                       <button
                         type="button"
                         onClick={() => { setPicker('at'); setPickerQuery(''); setToolsMenuOpen(false) }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+                        className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors"
                       >
-                        <AtSign size={12} className="text-slate-500" />
+                        <AtSign size={14} className="text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
                         <span className="flex-1">引用项目文件</span>
-                        <kbd className="text-[10px] text-slate-400">@</kbd>
+                        <kbd className="px-1.5 py-0.5 rounded bg-slate-100/80 border border-slate-200/70 text-[10px] font-mono text-slate-400">@</kbd>
                       </button>
                       <button
                         type="button"
                         disabled={enabledSkills.length === 0}
                         onClick={() => { setPicker('slash'); setPickerQuery(''); setToolsMenuOpen(false) }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left disabled:opacity-40"
+                        className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
                       >
-                        <Slash size={12} className="text-slate-500" />
+                        <Slash size={14} className="text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
                         <span className="flex-1">套用技能模板</span>
-                        <kbd className="text-[10px] text-slate-400">/</kbd>
+                        <kbd className="px-1.5 py-0.5 rounded bg-slate-100/80 border border-slate-200/70 text-[10px] font-mono text-slate-400">/</kbd>
                       </button>
                       <button
                         type="button"
                         onClick={() => { setToolsMenuOpen(false); fileInputRef.current?.click() }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+                        className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors"
                       >
-                        <ImagePlus size={12} className="text-slate-500" />
+                        <ImagePlus size={14} className="text-slate-400 group-hover:text-slate-600 transition-colors shrink-0" />
                         <span className="flex-1">上传图片 / 粘贴截图</span>
-                        <kbd className="text-[10px] text-slate-400">{formatShortcutLabel('Mod+V')}</kbd>
+                        <kbd className="px-1.5 py-0.5 rounded bg-slate-100/80 border border-slate-200/70 text-[10px] font-mono text-slate-400">{formatShortcutLabel('Mod+V')}</kbd>
                       </button>
                       <button
                         type="button"
                         disabled={!modelReady || !input.trim() || enhancing}
                         onClick={() => { setToolsMenuOpen(false); void runEnhance() }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left disabled:opacity-40"
+                        className="group w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
                       >
-                        {enhancing ? <Loader2 size={12} className="animate-spin text-blue-600" /> : <Wand2 size={12} className="text-blue-600" />}
+                        {enhancing ? <Loader2 size={14} className="animate-spin text-[#4268E8] shrink-0" /> : <Wand2 size={14} className="text-slate-400 group-hover:text-[#4268E8] transition-colors shrink-0" />}
                         <span>专业术语润色</span>
                       </button>
-                      <div className="my-1 border-t border-slate-100" />
+                      <div className="my-1.5 mx-2 border-t border-slate-100" />
                       {onToggleAlignFirst && (
                         <button
                           type="button"
                           onClick={() => { onToggleAlignFirst(); setToolsMenuOpen(false) }}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+                          className="group w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors"
                         >
-                          <span className="inline-flex items-center gap-2"><Compass size={12} /> 先对齐再动手</span>
-                          {thread.alignFirst && <Check size={12} className="text-blue-600" />}
+                          <span className="inline-flex items-center gap-2.5">
+                            <Compass size={14} className={`shrink-0 transition-colors ${thread.alignFirst ? 'text-[#4268E8]' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                            <span className={thread.alignFirst ? 'text-slate-900' : ''}>先对齐再动手</span>
+                          </span>
+                          {thread.alignFirst && <Check size={14} className="text-[#4268E8] shrink-0" />}
                         </button>
                       )}
                       {onToggleMultiAgent && (
                         <button
                           type="button"
                           onClick={() => { onToggleMultiAgent(); setToolsMenuOpen(false) }}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+                          className="group w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors"
                         >
-                          <span className="inline-flex items-center gap-2"><Users size={12} /> 多 Agent 加速</span>
-                          {thread.multiAgent && <Check size={12} className="text-blue-600" />}
+                          <span className="inline-flex items-center gap-2.5">
+                            <Users size={14} className={`shrink-0 transition-colors ${thread.multiAgent ? 'text-[#4268E8]' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                            <span className={thread.multiAgent ? 'text-slate-900' : ''}>多 Agent 加速</span>
+                          </span>
+                          {thread.multiAgent && <Check size={14} className="text-[#4268E8] shrink-0" />}
                         </button>
                       )}
                       {repo?.hasGit && repo?.hasCommits && onToggleWorktreeIsolated && (
                         <button
                           type="button"
                           onClick={() => { onToggleWorktreeIsolated(); setToolsMenuOpen(false) }}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-left"
+                          className="group w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl font-medium hover:bg-slate-50 hover:text-slate-900 text-left transition-colors"
                         >
-                          <span className="inline-flex items-center gap-2"><Shield size={12} /> Worktree 隔离</span>
-                          {(thread.worktreeIsolated || thread.worktreePath) && <Check size={12} className="text-blue-600" />}
+                          <span className="inline-flex items-center gap-2.5">
+                            <Shield size={14} className={`shrink-0 transition-colors ${thread.worktreeIsolated || thread.worktreePath ? 'text-[#4268E8]' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                            <span className={thread.worktreeIsolated || thread.worktreePath ? 'text-slate-900' : ''}>Worktree 隔离</span>
+                          </span>
+                          {(thread.worktreeIsolated || thread.worktreePath) && <Check size={14} className="text-[#4268E8] shrink-0" />}
                         </button>
                       )}
                     </div>
                   )}
                 </div>
 
-                <Tooltip content="点击切换写入模式：审阅后写入 / 自动写入" side="top">
+                <div className="relative">
+                  <Tooltip
+                    content={`操作权限：${
+                      thread.writeMode === 'auto'
+                        ? '完全访问权限'
+                        : thread.writeMode === 'smart'
+                          ? '帮我批准'
+                          : '请求批准'
+                    }（点击切换）`}
+                    side="top"
+                  >
+                    <button
+                      type="button"
+                      aria-label="切换 Agent 操作审批权限"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setApprovalMenuOpen((v) => !v)
+                        setModelMenuOpen(false)
+                        setToolsMenuOpen(false)
+                      }}
+                      className={`w-7 h-7 rounded-lg grid place-items-center transition ${
+                        thread.writeMode === 'auto'
+                          ? 'text-[#9A4B16] hover:bg-amber-50'
+                          : thread.writeMode === 'smart'
+                            ? 'text-[#4268E8] hover:bg-blue-50'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      {thread.writeMode === 'auto' ? (
+                        <Zap size={14} />
+                      ) : thread.writeMode === 'smart' ? (
+                        <Sparkles size={14} />
+                      ) : (
+                        <ShieldCheck size={15} />
+                      )}
+                    </button>
+                  </Tooltip>
+
+                  {approvalMenuOpen && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute bottom-9 left-0 z-40 w-[348px] max-w-[calc(100vw-32px)] rounded-2xl border border-slate-200/80 bg-white shadow-[0_12px_36px_-8px_rgba(15,23,42,0.14)] overflow-hidden fade-up"
+                    >
+                      <div className="px-4 pt-3 pb-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[12px] font-normal text-slate-400">应如何批准 Agent 操作？</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setApprovalMenuOpen(false)
+                            onOpenSettings()
+                          }}
+                          className="text-[11.5px] text-slate-400 hover:text-slate-700 underline underline-offset-2 transition-colors"
+                        >
+                          了解更多
+                        </button>
+                      </div>
+                      <div className="px-1.5 pb-2 space-y-0.5">
+                        {([
+                          {
+                            mode: 'patch' as const,
+                            title: '请求批准',
+                            desc: '编辑代码与执行风险操作时始终询问',
+                            danger: false,
+                          },
+                          {
+                            mode: 'smart' as const,
+                            title: '帮我批准',
+                            desc: '常规修改自动落盘，仅对风险操作请求批准',
+                            danger: false,
+                          },
+                          {
+                            mode: 'auto' as const,
+                            title: '完全访问权限',
+                            desc: '自动写入并直接执行命令（保留快照可回滚）',
+                            danger: true,
+                          },
+                        ]).map((opt) => {
+                          const selected = thread.writeMode === opt.mode
+                          return (
+                            <button
+                              key={opt.mode}
+                              type="button"
+                              onClick={() => {
+                                onChangeWriteMode(opt.mode)
+                                setApprovalMenuOpen(false)
+                              }}
+                              className={`w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-3 transition-colors ${
+                                opt.danger ? 'hover:bg-amber-50/60' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className={`text-[13px] font-medium leading-tight ${opt.danger ? 'text-[#9A4B16]' : 'text-slate-900'}`}>
+                                  {opt.title}
+                                </div>
+                                <div className={`text-[11.5px] mt-0.5 truncate ${opt.danger ? 'text-[#9A4B16]/85' : 'text-slate-400'}`}>
+                                  {opt.desc}
+                                </div>
+                              </div>
+                              {selected && (
+                                <Check
+                                  size={14}
+                                  strokeWidth={2}
+                                  className={`shrink-0 ${opt.danger ? 'text-[#9A4B16]' : 'text-slate-700'}`}
+                                />
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                <Tooltip content={`上下文用量 ${formatTokenCount(ctxStats.totalTokens)} / ${formatTokenCount(ctxStats.maxTokens)} (${ctxStats.percent}%) · 点击查看详情或压缩`} side="top">
                   <button
                     type="button"
-                    onClick={() => onChangeWriteMode(thread.writeMode === 'patch' ? 'auto' : 'patch')}
-                    className={`h-7 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition ${
-                      thread.writeMode === 'auto'
-                        ? 'border-blue-200 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
+                    onClick={() => setCtxMenuOpen((v) => !v)}
+                    aria-label="上下文用量"
+                    className="w-7 h-7 rounded-lg hover:bg-slate-100 grid place-items-center shrink-0 transition"
                   >
-                    {thread.writeMode === 'auto' ? <Zap size={12} className="shrink-0" /> : <ShieldCheck size={13} className="text-slate-500 shrink-0" />}
-                    <span>{thread.writeMode === 'auto' ? '自动写入' : '审阅写入'}</span>
+                    <span
+                      className="w-4 h-4 rounded-full grid place-items-center"
+                      style={{
+                        background: `conic-gradient(${ctxStats.percent >= 72 ? '#f59e0b' : '#2563eb'} ${Math.min(100, Math.max(4, ctxStats.percent)) * 3.6}deg, #e2e8f0 0deg)`,
+                      }}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full bg-white" />
+                    </span>
                   </button>
                 </Tooltip>
 
@@ -1697,54 +2018,123 @@ export default function ChatThreadView({
                       onClick={(e) => {
                         e.stopPropagation()
                         setModelMenuOpen((v) => !v)
+                        setApprovalMenuOpen(false)
+                        setToolsMenuOpen(false)
                       }}
-                      className={`hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-[12px] font-medium max-w-[144px] transition ${
+                      className={`hidden sm:inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[12px] font-medium max-w-[168px] transition ${
                         modelReady
-                          ? 'border-slate-200 bg-[#FBFBFC] text-slate-700 hover:bg-slate-100'
-                          : 'border-amber-300 bg-amber-50 text-amber-800'
+                          ? 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                          : 'text-amber-700 hover:bg-amber-50'
                       }`}
                     >
-                      <Cpu size={11} className="shrink-0" />
-                      <span className="font-mono truncate">{modelReady ? route.model : '配置模型'}</span>
+                      <span className="font-mono truncate uppercase">{modelReady ? route.model : '配置模型'}</span>
                       {modelReady && (
-                        <span className="text-[9.5px] px-1 rounded bg-slate-200/70 text-slate-600 shrink-0">
-                          {route.strength === 'low' ? '低' : route.strength === 'high' ? '高' : route.strength === 'max' ? '极高' : '中'}
+                        <span className="text-[10.5px] text-slate-400 shrink-0">
+                          · {route.strength === 'low' ? '低' : route.strength === 'high' ? '高' : route.strength === 'max' ? '极高' : '中'}
                         </span>
                       )}
+                      <ChevronDown size={11} className="text-slate-400 shrink-0" />
                     </button>
                   </Tooltip>
 
                   {modelMenuOpen && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute bottom-9 left-0 z-40 w-72 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden text-xs fade-up"
+                      className="absolute bottom-9 right-0 z-40 w-72 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden text-xs fade-up"
                     >
-                      <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
-                          <span>推理强度</span>
-                          <span className="font-normal text-[10px] text-slate-400">作用于主力编码阶段</span>
-                        </div>
-                        <div className="grid grid-cols-4 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-                          {([
-                            { v: 'low', l: '低' },
-                            { v: 'medium', l: '中' },
-                            { v: 'high', l: '高' },
-                            { v: 'max', l: '极高' },
-                          ] as const).map((s) => (
-                            <button
-                              key={s.v}
-                              type="button"
-                              onClick={() => onChangeCodingRoute?.({ strength: s.v })}
-                              className={`h-6 rounded-md text-[11px] transition ${
-                                route.strength === s.v
-                                  ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                                  : 'text-slate-500 hover:text-slate-800'
-                              }`}
-                            >
-                              {s.l}
-                            </button>
-                          ))}
-                        </div>
+                      <div className="px-3 py-2.5 border-b border-slate-100 bg-slate-50/70 space-y-2">
+                        {(() => {
+                          const steps = [
+                            { v: 'low', l: '低', barColor: '#38BDF8' },
+                            { v: 'medium', l: '中', barColor: '#0088FF' },
+                            { v: 'high', l: '高', barColor: '#6366F1' },
+                            { v: 'max', l: '极高', barColor: '#7C3AED' },
+                          ] as const
+                          const activeIdx = Math.max(0, steps.findIndex((s) => s.v === (route.strength || 'medium')))
+                          const activeStep = steps[activeIdx] ?? steps[1]
+                          const activeLabel = activeStep.l
+                          const pct = activeIdx / (steps.length - 1)
+                          const posExpr = `calc(14px + (100% - 28px) * ${pct})`
+                          const pickFromClientX = (el: HTMLDivElement, clientX: number) => {
+                            const rect = el.getBoundingClientRect()
+                            const usable = Math.max(1, rect.width - 28)
+                            const ratio = Math.max(0, Math.min(1, (clientX - rect.left - 14) / usable))
+                            const idx = Math.round(ratio * (steps.length - 1))
+                            const next = steps[idx]
+                            if (next && next.v !== route.strength) {
+                              onChangeCodingRoute?.({ strength: next.v })
+                            }
+                          }
+                          return (
+                            <>
+                              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
+                                <span>推理强度 · {activeLabel}</span>
+                                <span className="font-normal text-[10px] text-slate-400">作用于主力编码阶段</span>
+                              </div>
+                              <div
+                                role="slider"
+                                tabIndex={0}
+                                aria-label="推理强度"
+                                aria-valuemin={0}
+                                aria-valuemax={steps.length - 1}
+                                aria-valuenow={activeIdx}
+                                aria-valuetext={activeLabel}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                                    e.preventDefault()
+                                    const next = steps[Math.max(0, activeIdx - 1)]
+                                    if (next) onChangeCodingRoute?.({ strength: next.v })
+                                  } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                                    e.preventDefault()
+                                    const next = steps[Math.min(steps.length - 1, activeIdx + 1)]
+                                    if (next) onChangeCodingRoute?.({ strength: next.v })
+                                  }
+                                }}
+                                onPointerDown={(e) => {
+                                  e.preventDefault()
+                                  const el = e.currentTarget
+                                  el.setPointerCapture(e.pointerId)
+                                  pickFromClientX(el, e.clientX)
+                                }}
+                                onPointerMove={(e) => {
+                                  if (e.buttons !== 1) return
+                                  pickFromClientX(e.currentTarget, e.clientX)
+                                }}
+                                className="relative h-7 w-full rounded-full bg-slate-200/90 cursor-pointer select-none touch-none outline-none focus-visible:ring-2 focus-visible:ring-[#0088FF]/40"
+                              >
+                                <div
+                                  style={{
+                                    width: activeIdx === steps.length - 1 ? '100%' : posExpr,
+                                    backgroundColor: activeStep.barColor,
+                                  }}
+                                  className={`absolute inset-y-0 left-0 transition-[width,background-color] duration-200 ease-out ${
+                                    activeIdx === steps.length - 1 ? 'rounded-full' : 'rounded-l-full'
+                                  }`}
+                                />
+                                {steps.map((s, idx) => {
+                                  const dotExpr = `calc(14px + (100% - 28px) * ${idx / (steps.length - 1)})`
+                                  return (
+                                    <span
+                                      key={s.v}
+                                      style={{ left: dotExpr }}
+                                      className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full pointer-events-none transition-colors ${
+                                        idx < activeIdx
+                                          ? 'bg-white/45'
+                                          : idx > activeIdx
+                                            ? 'bg-slate-400/75'
+                                            : 'opacity-0'
+                                      }`}
+                                    />
+                                  )
+                                })}
+                                <div
+                                  style={{ left: posExpr }}
+                                  className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white border border-slate-200/80 shadow-[0_2px_6px_rgba(15,23,42,0.16)] pointer-events-none transition-[left] duration-150 ease-out"
+                                />
+                              </div>
+                            </>
+                          )
+                        })()}
                       </div>
 
                       <div className="px-2.5 py-2 border-b border-slate-100">
@@ -1757,7 +2147,7 @@ export default function ChatThreadView({
                         />
                       </div>
 
-                      <div className="max-h-52 overflow-y-auto p-1.5 space-y-2">
+                      <div ref={modelListRef} className="max-h-52 overflow-y-auto p-1.5 space-y-2">
                         {(() => {
                           const enabled = settings.providers.filter((p) => p.enabled && p.models.length > 0)
                           const q = modelSearch.trim().toLowerCase()
@@ -1782,6 +2172,7 @@ export default function ChatThreadView({
                                     <button
                                       key={`${p.id}:${m}`}
                                       type="button"
+                                      data-active-model={active ? 'true' : undefined}
                                       onClick={() => {
                                         onChangeCodingRoute?.({ providerId: p.id, model: m })
                                         setModelMenuOpen(false)
@@ -1801,43 +2192,25 @@ export default function ChatThreadView({
                         })()}
                       </div>
 
-                      <div className="border-t border-slate-100 p-1.5 bg-slate-50/50">
+                      <div className="border-t border-slate-100 p-1.5 bg-[#F8FAFC]">
                         <button
                           type="button"
                           onClick={() => {
                             setModelMenuOpen(false)
                             onOpenSettings()
                           }}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-600 hover:bg-slate-200/60 hover:text-slate-900 text-left flex items-center justify-between"
+                          className="group w-full px-2.5 py-2 rounded-lg text-[11.5px] font-medium text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-sm border border-transparent hover:border-slate-200/80 text-left flex items-center justify-between transition-all"
                         >
-                          <span>管理供应商与 API Key</span>
-                          <span>→</span>
+                          <span className="flex items-center gap-2">
+                            <Settings size={12} className="text-slate-400 group-hover:text-[#4268E8] transition-colors shrink-0" />
+                            <span>管理供应商与 API Key</span>
+                          </span>
+                          <ChevronRight size={13} className="text-slate-400 group-hover:text-slate-700 group-hover:translate-x-0.5 transition-all shrink-0" />
                         </button>
                       </div>
                     </div>
                   )}
                 </div>
-
-                <Tooltip content={`上下文用量 ${formatTokenCount(ctxStats.totalTokens)} / ${formatTokenCount(ctxStats.maxTokens)} (${ctxStats.percent}%) · 点击查看详情或压缩`} side="top">
-                  <button
-                    type="button"
-                    onClick={() => setCtxMenuOpen((v) => !v)}
-                    aria-label="上下文用量"
-                    className="w-7 h-7 rounded-full border border-slate-200 bg-white hover:bg-slate-50 grid place-items-center shrink-0 transition"
-                  >
-                  <span
-                    className="w-4 h-4 rounded-full grid place-items-center"
-                    style={{
-                      background: `conic-gradient(${ctxStats.percent >= 72 ? '#f59e0b' : '#2563eb'} ${Math.min(100, Math.max(4, ctxStats.percent)) * 3.6}deg, #e2e8f0 0deg)`,
-                    }}
-                  >
-                    <span className="w-2.5 h-2.5 rounded-full bg-white" />
-                  </span>
-                  </button>
-                </Tooltip>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 ml-auto">
                 {!running && (input.trim() || mentionedFiles.length > 0) && (() => {
                   const estIn = ctxStats.totalTokens + (thread.multiAgent ? 1800 : 0)
                   const { cost, currency } = computeUsageCost({ inputTokens: estIn, outputTokens: 800 }, route.model, prov)
@@ -1854,18 +2227,20 @@ export default function ChatThreadView({
                   <button
                     type="button"
                     onClick={onCancel}
-                    className="h-8 px-3 rounded-lg bg-rose-600 text-white text-xs font-medium hover:bg-rose-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+                    aria-label="停止生成"
+                    className="w-8 h-8 rounded-full bg-rose-600 text-white hover:bg-rose-700 grid place-items-center shrink-0 transition"
                   >
-                    <Square size={11} fill="currentColor" /> 停止
+                    <Square size={11} fill="currentColor" />
                   </button>
                 ) : (
                   <button
                     type="button"
-                    disabled={!repo || !modelReady || (!input.trim() && attachedImages.length === 0)}
-                    onClick={submit}
-                    className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    aria-label={enhancing ? '自动润色中' : '发送'}
+                    disabled={!repo || !modelReady || enhancing || (!input.trim() && attachedImages.length === 0)}
+                    onClick={() => void submit()}
+                    className="w-8 h-8 rounded-full bg-[#4268E8] text-white hover:bg-[#3557D0] shadow-xs grid place-items-center shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition"
                   >
-                    <ArrowUp size={13} /> 发送
+                    {enhancing ? <Loader2 size={14} className="animate-spin" /> : <ArrowUp size={15} strokeWidth={2.25} />}
                   </button>
                 )}
               </div>

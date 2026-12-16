@@ -955,7 +955,7 @@ export default function App() {
       skillName: params.skill?.name,
     }
 
-    if (thread.writeMode === 'auto' && threadRepo.hasGit && !thread.snapshotRef) {
+    if ((thread.writeMode === 'auto' || thread.writeMode === 'smart') && threadRepo.hasGit && !thread.snapshotRef) {
       void manageGitSnapshot({ path: threadRepo.path, action: 'create' }).then((snap) => {
         if (snap.ok && snap.ref) {
           patchThread(thread.id, (t) => ({ ...t, snapshotRef: { ref: snap.ref, time: now() } }))
@@ -2101,8 +2101,10 @@ export default function App() {
       />
 
       {ideNotice && (
-        <div className={`fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg shadow-lg text-xs border fade-up ${ideNotice.ok ? 'bg-slate-900 text-white border-slate-800' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
-          {ideNotice.msg}
+        <div className="fixed top-14 inset-x-0 z-50 flex justify-center px-4 pointer-events-none">
+          <div className={`pointer-events-auto px-3.5 py-2 rounded-lg shadow-lg text-xs border fade-up ${ideNotice.ok ? 'bg-slate-900 text-white border-slate-800' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
+            {ideNotice.msg}
+          </div>
         </div>
       )}
 
@@ -2137,7 +2139,7 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex-1 flex min-h-0 relative overflow-hidden">
+      <div className="flex-1 flex min-h-0 relative overflow-hidden bg-[#F5F6F8]">
         {mobileSidebarOpen && (
           <div
             className="fixed inset-0 z-30 bg-slate-900/25 md:hidden"
@@ -2173,8 +2175,10 @@ export default function App() {
           />
         </ErrorBoundary>
 
-        {view === 'chat' && activeThread && (
-          <div className="relative flex flex-1 min-w-0 min-h-0">
+        <div className="flex-1 flex min-w-0 min-h-0 gap-2 px-1.5 sm:px-2 pt-1.5 pb-2">
+          {view === 'chat' && activeThread && (
+            <>
+              <div className="relative flex flex-1 min-w-0 min-h-0 rounded-2xl bg-white border border-slate-200/85 shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
             {chatFindOpen && (
               <div className="absolute right-4 top-3 z-40 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 shadow-lg backdrop-blur">
                 <Search size={13} className="text-slate-400 shrink-0" />
@@ -2320,6 +2324,7 @@ export default function App() {
                 onOpenOnboarding={() => setOnboardingOpen(true)}
               />
             </ErrorBoundary>
+              </div>
             {inspectorOpen && (
               <>
                 <div
@@ -2361,11 +2366,12 @@ export default function App() {
                 </ErrorBoundary>
               </>
             )}
-          </div>
-        )}
+            </>
+          )}
 
-        {view === 'skill' && activeSkill && (
-          <ErrorBoundary name="技能配置视图" runningCount={runningThreadIds.length} resetKey={activeSkill.id}>
+          {view === 'skill' && activeSkill && (
+            <div className="flex-1 flex min-w-0 min-h-0 rounded-2xl bg-white border border-slate-200/85 shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+              <ErrorBoundary name="技能配置视图" runningCount={runningThreadIds.length} resetKey={activeSkill.id}>
             <SkillView
               skill={activeSkill}
               securityLevel={settings.securityLevel}
@@ -2381,11 +2387,13 @@ export default function App() {
               onTestCommand={testSkillCommand}
               onRefineWithAi={refineSkillWithAi}
             />
-          </ErrorBoundary>
-        )}
+              </ErrorBoundary>
+            </div>
+          )}
 
-        {view === 'settings' && (
-          <ErrorBoundary name="设置中心" runningCount={runningThreadIds.length}>
+          {view === 'settings' && (
+            <div className="flex-1 flex min-w-0 min-h-0 rounded-2xl bg-white border border-slate-200/85 shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+              <ErrorBoundary name="设置中心" runningCount={runningThreadIds.length}>
             <SettingsView
               settings={settings}
               skills={skillList}
@@ -2399,8 +2407,10 @@ export default function App() {
               onOpenOnboarding={() => setOnboardingOpen(true)}
               onClose={() => setView('chat')}
             />
-          </ErrorBoundary>
-        )}
+              </ErrorBoundary>
+            </div>
+          )}
+        </div>
       </div>
 
       {shareThreadId && (() => {
@@ -2495,6 +2505,7 @@ export default function App() {
         open={notifyOpen}
         onClose={() => setNotifyOpen(false)}
         notifications={notifications}
+        onMarkRead={(id) => setNotifications((n) => n.map((x) => (x.id === id ? { ...x, unread: false } : x)))}
         onMarkAllRead={() => setNotifications((n) => n.map((x) => ({ ...x, unread: false })))}
         onJumpTask={(id) => {
           if (threads.some((t) => t.id === id)) {

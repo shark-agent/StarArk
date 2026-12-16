@@ -876,6 +876,18 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                   />
                 </div>
 
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">发送前自动润色提示词</div>
+                    <div className="text-[11px] text-slate-500">发送需求时自动补充工程术语与表达清晰度后再执行（失败时自动回退原文）</div>
+                  </div>
+                  <Switch
+                    checked={settings.autoEnhancePrompt ?? false}
+                    onChange={(v) => onChange({ autoEnhancePrompt: v })}
+                    label="发送前自动润色提示词"
+                  />
+                </div>
+
                 {onUpdateSkills && (
                   <div className="pt-3 border-t border-slate-100 space-y-3">
                     <div className="flex items-center justify-between gap-2">

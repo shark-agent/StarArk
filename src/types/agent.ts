@@ -4,7 +4,7 @@ export type Phase = 'awaiting' | 'executed'
 export type AuditKind = 'auto' | 'sandbox' | 'human' | 'verify' | 'rollback'
 export type ViewMode = 'chat' | 'home' | 'task' | 'skill' | 'settings'
 export type SecurityLevel = 'L1' | 'L2' | 'L3'
-export type WriteMode = 'patch' | 'auto'
+export type WriteMode = 'patch' | 'smart' | 'auto'
 
 export interface ToolTraceItem {
   id: string
@@ -330,6 +330,7 @@ export interface WorkbenchSettings {
   sandboxMode: 'git worktree' | 'Docker 容器' | '本地隔离目录'
   defaultTestCmd: string
   requireEvidence?: boolean
+  autoEnhancePrompt?: boolean
   collaboration?: {
     enabled: boolean
     concurrency: number

@@ -212,12 +212,12 @@ export default function TopBar({
   const firstAct = quickActions[0]?.act ?? threadCmds[0]?.act ?? skillCmds[0]?.act ?? navCmds[0]?.act
 
   return (
-    <header className="shrink-0 bg-white border-b border-slate-200/90 relative z-30">
+    <header className="shrink-0 bg-[#F5F6F8] relative z-30">
       <div
         data-tauri-drag-region
         onMouseDown={handleTopBarMouseDown}
         onDoubleClick={handleTopBarDoubleClick}
-        className="h-12 flex items-center px-3 sm:px-4 gap-2.5 relative select-none"
+        className="h-11 flex items-center px-3 sm:px-4 gap-2.5 relative select-none"
       >
         <div data-tauri-drag-region className="flex items-center gap-2 min-w-0 flex-1">
           {isTauriEnv && isMacOs && (
@@ -270,7 +270,7 @@ export default function TopBar({
 
         <button
           onClick={() => setOpen(true)}
-          className="hidden sm:flex w-[240px] md:w-[320px] lg:w-[380px] shrink-0 h-8 px-3 rounded-lg bg-[#F6F7F9] hover:bg-slate-100/90 border border-slate-200/90 items-center justify-center gap-2 text-[12px] text-slate-500 transition"
+          className="hidden sm:flex w-[240px] md:w-[320px] lg:w-[380px] shrink-0 h-8 px-3 rounded-lg bg-white hover:border-slate-300 border border-slate-200/80 shadow-xs items-center justify-center gap-2 text-[12px] text-slate-500 transition"
         >
           <Search size={13} className="shrink-0 text-slate-400" />
           <span className="truncate">搜索命令、文件、对话或技能</span>
@@ -287,14 +287,14 @@ export default function TopBar({
           </button>
 
           <Tooltip content="通知与审计追踪">
-            <button onClick={onOpenNotify} aria-label="通知与审计" className="relative p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 shrink-0 transition">
+            <button onClick={onOpenNotify} aria-label="通知与审计" className="relative p-1.5 rounded-lg hover:bg-white/80 text-slate-500 shrink-0 transition">
               <Bell size={16} />
-              {unreadCount > 0 && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-rose-500 ring-2 ring-white" />}
+              {unreadCount > 0 && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-rose-500 ring-2 ring-[#F5F6F8]" />}
             </button>
           </Tooltip>
 
           {isTauriEnv && !isMacOs && (
-            <div className="flex items-center ml-1 border-l border-slate-200/80 pl-1.5 gap-0.5 shrink-0">
+            <div className="flex items-center ml-1 gap-0.5 shrink-0">
               <Tooltip content="最小化">
                 <button
                   type="button"

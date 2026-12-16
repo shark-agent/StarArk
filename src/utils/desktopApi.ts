@@ -634,6 +634,7 @@ export function setBrowserOccluded(source: string, occluded: boolean) {
 }
 
 export async function syncEmbeddedBrowser(payload: {
+  tabId?: string
   url?: string
   x: number
   y: number
@@ -653,14 +654,22 @@ export async function syncEmbeddedBrowser(payload: {
   }
 }
 
-export async function controlEmbeddedBrowser(action: 'back' | 'forward' | 'reload'): Promise<GitActionResult> {
+export async function controlEmbeddedBrowser(action: 'back' | 'forward' | 'reload', tabId?: string): Promise<GitActionResult> {
   if (!isTauri()) return { ok: false, message: '仅桌面端支持内嵌原生 WebView' }
   try {
     const { invoke } = await import('@tauri-apps/api/core')
-    return await invoke<GitActionResult>('control_embedded_browser', { action })
+    return await invoke<GitActionResult>('control_embedded_browser', { action, tabId })
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : String(e) }
   }
+}
+
+export async function closeEmbeddedBrowserTab(tabId: string): Promise<void> {
+  if (!isTauri()) return
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('close_embedded_browser_tab', { tabId })
+  } catch { /* ignore */ }
 }
 
 export async function execEmbeddedBrowserStep(payload: {
@@ -776,13 +785,23 @@ export function emitBrowserAutoOpen(url: string) {
   }
 }
 
-export async function getEmbeddedBrowserUrl(): Promise<string> {
+export async function getEmbeddedBrowserUrl(tabId?: string): Promise<string> {
   if (!isTauri()) return ''
   try {
     const { invoke } = await import('@tauri-apps/api/core')
-    return await invoke<string>('get_embedded_browser_url')
+    return await invoke<string>('get_embedded_browser_url', { tabId })
   } catch {
     return ''
+  }
+}
+
+export async function getEmbeddedBrowserMeta(tabId?: string): Promise<{ url: string; title: string }> {
+  if (!isTauri()) return { url: '', title: '' }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await invoke<{ url: string; title: string }>('get_embedded_browser_meta', { tabId })
+  } catch {
+    return { url: '', title: '' }
   }
 }
 

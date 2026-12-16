@@ -148,7 +148,7 @@ export default function ChangesInspector({
   return (
     <aside
       style={customWidth ? { width: `${customWidth}px` } : undefined}
-      className={`fixed inset-y-0 right-0 z-40 shadow-2xl lg:relative lg:z-auto lg:shadow-none shrink-0 border-l border-slate-200/80 bg-white flex flex-col ${
+      className={`fixed inset-y-0 right-0 z-40 shadow-2xl lg:relative lg:z-auto shrink-0 bg-[#FAFBFD] lg:rounded-2xl lg:border lg:border-slate-200/85 lg:shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex flex-col ${
         customWidth
           ? 'max-w-[96vw]'
           : wideFilesMode
@@ -169,12 +169,13 @@ export default function ChangesInspector({
             localStorage.removeItem('starark_inspector_width')
           } catch { /* ignore */ }
         }}
-        className="hidden lg:flex justify-end absolute inset-y-0 left-0 w-1.5 -translate-x-full cursor-col-resize z-20 group"
+        className="hidden lg:flex justify-center items-stretch absolute inset-y-4 -left-1 -translate-x-1/2 w-2.5 cursor-col-resize z-20 group"
       >
-        <div className="w-[2px] h-full bg-transparent group-hover:bg-blue-500/60 transition-colors" />
+        <div className="w-[2px] h-full rounded-full bg-transparent group-hover:bg-blue-500/60 transition-colors" />
       </div>
-      <div className="h-11 shrink-0 px-3 border-b border-slate-100 flex items-center justify-between gap-2">
-        <div className="inline-flex items-center rounded-lg border border-slate-200/80 bg-[#F6F7F9] p-0.5 text-[11.5px]">
+      <div className="flex-1 flex flex-col min-h-0 lg:rounded-2xl overflow-hidden">
+      <div className="h-11 shrink-0 px-3 flex items-center justify-between gap-2">
+        <div className="inline-flex items-center rounded-lg bg-[#EAECEF] p-0.5 text-[11.5px]">
           <button
             type="button"
             onClick={() => onChangeTab('files')}
@@ -487,6 +488,7 @@ export default function ChangesInspector({
         )}
       </div>
       )}
+      </div>
     </aside>
   )
 }

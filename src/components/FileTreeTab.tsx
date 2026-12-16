@@ -352,11 +352,12 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
             <Tooltip content="全文检索代码内容">
               <button
                 type="button"
+                aria-label="全文检索代码内容"
                 onClick={() => void runFullTextSearch()}
                 disabled={!query.trim() || searchingText}
-                className="h-7 px-1.5 rounded-md border border-slate-200 bg-white text-[10.5px] text-slate-600 hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+                className="h-7 w-7 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-50 grid place-items-center shrink-0 disabled:opacity-40 transition-colors"
               >
-                {searchingText ? '…' : '搜'}
+                {searchingText ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
               </button>
             </Tooltip>
             <Tooltip content="刷新文件树">

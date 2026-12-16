@@ -1417,9 +1417,33 @@ async fn git_branch_action(
     .unwrap_or_else(|e| GitBranchActionResult { ok: false, current: String::new(), message: e.to_string(), output: String::new() })
 }
 
+static EMBEDDED_TITLES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+
+fn embedded_titles() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    EMBEDDED_TITLES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbeddedBrowserMeta {
+    pub url: String,
+    pub title: String,
+}
+
+fn browser_label(tab_id: Option<&str>) -> String {
+    match tab_id.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(id) => {
+            let clean: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+            format!("starark-embedded-browser-{clean}")
+        }
+        None => "starark-embedded-browser".to_string(),
+    }
+}
+
 #[tauri::command]
 async fn sync_embedded_browser(
     app: tauri::AppHandle,
+    tab_id: Option<String>,
     url: Option<String>,
     x: f64,
     y: f64,
@@ -1431,16 +1455,27 @@ async fn sync_embedded_browser(
     let (tx, rx) = std::sync::mpsc::channel::<GitActionResult>();
     let app_handle = app.clone();
     if let Err(e) = app.run_on_main_thread(move || {
-        let label = "starark-embedded-browser";
+        let label = browser_label(tab_id.as_deref());
         let safe_w = width.max(100.0);
         let safe_h = height.max(100.0);
 
-        if let Some(wv) = app_handle.get_webview(label) {
-            if !visible {
-                let _ = wv.hide();
-                let _ = tx.send(GitActionResult { ok: true, message: "hidden".to_string() });
-                return;
+        if !visible {
+            for (wv_label, wv) in app_handle.webviews() {
+                if wv_label.starts_with("starark-embedded-browser") {
+                    let _ = wv.hide();
+                }
             }
+            let _ = tx.send(GitActionResult { ok: true, message: "hidden".to_string() });
+            return;
+        }
+
+        for (wv_label, wv) in app_handle.webviews() {
+            if wv_label.starts_with("starark-embedded-browser") && wv_label != label {
+                let _ = wv.hide();
+            }
+        }
+
+        if let Some(wv) = app_handle.get_webview(&label) {
             let _ = wv.set_bounds(Rect {
                 position: LogicalPosition::new(x, y).into(),
                 size: LogicalSize::new(safe_w, safe_h).into(),
@@ -1455,13 +1490,11 @@ async fn sync_embedded_browser(
             return;
         }
 
-        if !visible {
-            let _ = tx.send(GitActionResult { ok: true, message: "not-mounted".to_string() });
+        let Some(target_str) = url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) else {
+            let _ = tx.send(GitActionResult { ok: true, message: "waiting-url".to_string() });
             return;
-        }
-
-        let target_str = url.unwrap_or_else(|| "https://github.com".to_string());
-        let parsed = match target_str.trim().parse::<tauri::Url>() {
+        };
+        let parsed = match target_str.parse::<tauri::Url>() {
             Ok(u) => u,
             Err(e) => {
                 let _ = tx.send(GitActionResult { ok: false, message: format!("URL 无效: {}", e) });
@@ -1474,7 +1507,12 @@ async fn sync_embedded_browser(
             return;
         };
 
-        let builder = tauri::webview::WebviewBuilder::new(label, WebviewUrl::External(parsed));
+        let builder = tauri::webview::WebviewBuilder::new(label.clone(), WebviewUrl::External(parsed))
+            .on_document_title_changed(move |wv, title| {
+                if let Ok(mut map) = embedded_titles().lock() {
+                    map.insert(wv.label().to_string(), title);
+                }
+            });
         let res = match main_win.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(safe_w, safe_h)) {
             Ok(_) => GitActionResult { ok: true, message: "mounted".to_string() },
             Err(e) => GitActionResult { ok: false, message: format!("内嵌浏览器挂载失败: {}", e) },
@@ -1492,9 +1530,10 @@ async fn sync_embedded_browser(
 }
 
 #[tauri::command]
-fn control_embedded_browser(app: tauri::AppHandle, action: String) -> GitActionResult {
+fn control_embedded_browser(app: tauri::AppHandle, action: String, tab_id: Option<String>) -> GitActionResult {
     use tauri::Manager;
-    let Some(wv) = app.get_webview("starark-embedded-browser") else {
+    let label = browser_label(tab_id.as_deref());
+    let Some(wv) = app.get_webview(&label) else {
         return GitActionResult { ok: false, message: "内嵌浏览器尚未挂载".to_string() };
     };
     let script = match action.as_str() {
@@ -1510,12 +1549,42 @@ fn control_embedded_browser(app: tauri::AppHandle, action: String) -> GitActionR
 }
 
 #[tauri::command]
-fn get_embedded_browser_url(app: tauri::AppHandle) -> String {
+fn close_embedded_browser_tab(app: tauri::AppHandle, tab_id: String) -> GitActionResult {
     use tauri::Manager;
-    let Some(wv) = app.get_webview("starark-embedded-browser") else {
+    let label = browser_label(Some(&tab_id));
+    if let Ok(mut map) = embedded_titles().lock() {
+        map.remove(&label);
+    }
+    if let Some(wv) = app.get_webview(&label) {
+        let _ = wv.close();
+    }
+    GitActionResult { ok: true, message: "closed".to_string() }
+}
+
+#[tauri::command]
+fn get_embedded_browser_url(app: tauri::AppHandle, tab_id: Option<String>) -> String {
+    use tauri::Manager;
+    let label = browser_label(tab_id.as_deref());
+    let Some(wv) = app.get_webview(&label) else {
         return String::new();
     };
     wv.url().map(|u| u.to_string()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_embedded_browser_meta(app: tauri::AppHandle, tab_id: Option<String>) -> EmbeddedBrowserMeta {
+    use tauri::Manager;
+    let label = browser_label(tab_id.as_deref());
+    let Some(wv) = app.get_webview(&label) else {
+        return EmbeddedBrowserMeta { url: String::new(), title: String::new() };
+    };
+    let url = wv.url().map(|u| u.to_string()).unwrap_or_default();
+    let title = embedded_titles()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&label).cloned())
+        .unwrap_or_default();
+    EmbeddedBrowserMeta { url, title }
 }
 
 #[tauri::command]
@@ -1783,8 +1852,10 @@ pub fn run() {
             open_native_browser_window,
             sync_embedded_browser,
             control_embedded_browser,
+            close_embedded_browser_tab,
             exec_embedded_browser_step,
             get_embedded_browser_url,
+            get_embedded_browser_meta,
             read_clipboard_text
         ])
         .run(tauri::generate_context!())

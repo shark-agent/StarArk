@@ -7,13 +7,14 @@ interface Props {
   open: boolean
   onClose: () => void
   notifications: NotificationItem[]
+  onMarkRead: (id: string) => void
   onMarkAllRead: () => void
   onJumpTask: (taskId: string) => void
   onFixFromAlert?: (item: NotificationItem) => void
   globalAudit: { taskNo: string; log: AuditLog }[]
 }
 
-export default function NotificationsDrawer({ open, onClose, notifications, onMarkAllRead, onJumpTask, onFixFromAlert, globalAudit }: Props) {
+export default function NotificationsDrawer({ open, onClose, notifications, onMarkRead, onMarkAllRead, onJumpTask, onFixFromAlert, globalAudit }: Props) {
   const [tab, setTab] = useState<'notify' | 'audit'>('notify')
   const [exported, setExported] = useState(false)
 
@@ -69,7 +70,13 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
                     <div className="min-w-0 flex-1">
                       <button
                         type="button"
-                        onClick={() => { if (n.taskId) { onJumpTask(n.taskId); onClose() } }}
+                        onClick={() => {
+                          if (n.unread) onMarkRead(n.id)
+                          if (n.taskId) {
+                            onJumpTask(n.taskId)
+                            onClose()
+                          }
+                        }}
                         className="w-full text-left"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -82,7 +89,11 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
                       {n.fixPrompt && onFixFromAlert && (
                         <button
                           type="button"
-                          onClick={() => { onFixFromAlert(n); onClose() }}
+                          onClick={() => {
+                            if (n.unread) onMarkRead(n.id)
+                            onFixFromAlert(n)
+                            onClose()
+                          }}
                           className="mt-2 h-7 px-2.5 rounded-lg bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 transition"
                         >
                           <Sparkles size={11} /> 交给 Agent 自动排查修复 <ArrowRight size={11} />
