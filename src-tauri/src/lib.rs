@@ -1448,6 +1448,162 @@ fn control_embedded_browser(app: tauri::AppHandle, action: String) -> GitActionR
 }
 
 #[tauri::command]
+fn get_embedded_browser_url(app: tauri::AppHandle) -> String {
+    use tauri::Manager;
+    let Some(wv) = app.get_webview("starark-embedded-browser") else {
+        return String::new();
+    };
+    wv.url().map(|u| u.to_string()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn exec_embedded_browser_step(
+    app: tauri::AppHandle,
+    action: String,
+    url: Option<String>,
+    selector: Option<String>,
+    text: Option<String>,
+    value: Option<String>,
+    key: Option<String>,
+    delta_y: Option<f64>,
+) -> GitActionResult {
+    use tauri::Manager;
+    let Some(wv) = app.get_webview("starark-embedded-browser") else {
+        return GitActionResult { ok: false, message: "内嵌浏览器尚未挂载".to_string() };
+    };
+
+    if action == "open" {
+        if let Some(u) = url {
+            if let Ok(parsed) = u.trim().parse::<tauri::Url>() {
+                let _ = wv.navigate(parsed);
+                return GitActionResult { ok: true, message: "navigated".to_string() };
+            }
+        }
+        return GitActionResult { ok: false, message: "URL 无效".to_string() };
+    }
+
+    let sel_json = serde_json::to_string(&selector.unwrap_or_default()).unwrap_or_else(|_| "\"\"".to_string());
+    let txt_json = serde_json::to_string(&text.unwrap_or_default()).unwrap_or_else(|_| "\"\"".to_string());
+    let val_json = serde_json::to_string(&value.unwrap_or_default()).unwrap_or_else(|_| "\"\"".to_string());
+    let key_json = serde_json::to_string(&key.unwrap_or_else(|| "Enter".to_string())).unwrap_or_else(|_| "\"Enter\"".to_string());
+    let act_json = serde_json::to_string(&action).unwrap_or_else(|_| "\"\"".to_string());
+    let dy = delta_y.unwrap_or(300.0);
+
+    let script = format!(
+        r##"(() => {{
+  const act = {act_json};
+  const sel = {sel_json};
+  const txt = {txt_json};
+  const val = {val_json};
+  const keyName = {key_json};
+  const dy = {dy};
+
+  let layer = document.getElementById('__starark_agent_overlay');
+  if (!layer && document.body) {{
+    layer = document.createElement('div');
+    layer.id = '__starark_agent_overlay';
+    layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
+    layer.innerHTML = '<div id="__starark_hl" style="position:fixed;border:2px solid #4268E8;background:rgba(66,104,232,0.14);border-radius:6px;transition:all 260ms ease;opacity:0;"></div><div id="__starark_cur" style="position:fixed;transition:left 280ms cubic-bezier(.22,1,.36,1),top 280ms cubic-bezier(.22,1,.36,1),opacity 180ms ease;opacity:0;left:48%;top:42%;display:flex;align-items:flex-start;"><svg width="24" height="24" viewBox="0 0 24 24" fill="#4268E8" stroke="#fff" stroke-width="2" style="filter:drop-shadow(0 2px 5px rgba(0,0,0,.4))"><path d="M4 2l15 10-6.5 1.5L9 20z"/></svg><span style="margin-left:4px;margin-top:14px;padding:2px 7px;border-radius:999px;background:#4268E8;color:#fff;font:600 11px/1.3 system-ui;box-shadow:0 2px 6px rgba(66,104,232,.45);white-space:nowrap;">Agent</span></div>';
+    document.body.appendChild(layer);
+  }}
+  const hl = document.getElementById('__starark_hl');
+  const cur = document.getElementById('__starark_cur');
+  const showAtPoint = (cx, cy, rect, isClick) => {{
+    if (!cur) return;
+    void cur.offsetWidth;
+    if (hl && rect) {{
+      hl.style.left = rect.left + 'px';
+      hl.style.top = rect.top + 'px';
+      hl.style.width = rect.width + 'px';
+      hl.style.height = rect.height + 'px';
+      hl.style.opacity = '1';
+    }} else if (hl) {{
+      hl.style.opacity = '0';
+    }}
+    cur.style.left = cx + 'px';
+    cur.style.top = cy + 'px';
+    cur.style.opacity = '1';
+    if (isClick && layer) {{
+      const ring = document.createElement('div');
+      ring.style.cssText = 'position:fixed;left:' + (cx - 14) + 'px;top:' + (cy - 14) + 'px;width:28px;height:28px;border:2px solid #4268E8;border-radius:9999px;background:rgba(66,104,232,0.28);transition:transform 450ms ease,opacity 450ms ease;';
+      layer.appendChild(ring);
+      requestAnimationFrame(() => {{ ring.style.transform = 'scale(2.1)'; ring.style.opacity = '0'; }});
+      setTimeout(() => ring.remove(), 480);
+    }}
+    clearTimeout(window.__stararkFadeTimer);
+    window.__stararkFadeTimer = setTimeout(() => {{
+      if (hl) hl.style.opacity = '0';
+      if (cur) cur.style.opacity = '0';
+    }}, 5000);
+  }};
+  const showAt = (el, isClick) => {{
+    if (!el) {{
+      showAtPoint(Math.round(window.innerWidth * 0.5), Math.round(window.innerHeight * 0.35), null, isClick);
+      return;
+    }}
+    const r = el.getBoundingClientRect();
+    showAtPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2), r, isClick);
+  }};
+
+  const el = sel ? document.querySelector(sel) : document.activeElement;
+  if (el && typeof el.scrollIntoView === 'function') {{
+    el.scrollIntoView({{ block: 'center', inline: 'center' }});
+  }}
+  if (act === 'show_cursor') {{
+    showAtPoint(Math.round(window.innerWidth * 0.5), Math.round(window.innerHeight * 0.35), null, false);
+  }} else if (act === 'click') {{
+    showAt(el, true);
+    if (el && typeof el.focus === 'function') el.focus();
+    if (el && typeof el.click === 'function') el.click();
+  }} else if (act === 'hover') {{
+    showAt(el, false);
+    if (el) {{
+      el.dispatchEvent(new MouseEvent('mouseenter', {{ bubbles: true }}));
+      el.dispatchEvent(new MouseEvent('mouseover', {{ bubbles: true }}));
+    }}
+  }} else if (act === 'type') {{
+    showAt(el, true);
+    if (el && typeof el.focus === 'function') el.focus();
+    if (el && 'value' in el) {{
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(el, txt); else el.value = txt;
+      el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+      el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+    }}
+  }} else if (act === 'select' && el) {{
+    showAt(el, false);
+    if ('value' in el) {{
+      el.value = val || txt;
+      el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+      el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+    }}
+  }} else if (act === 'press_key') {{
+    const target = el || document.activeElement || document.body;
+    target.dispatchEvent(new KeyboardEvent('keydown', {{ key: keyName, bubbles: true, cancelable: true }}));
+    target.dispatchEvent(new KeyboardEvent('keypress', {{ key: keyName, bubbles: true, cancelable: true }}));
+    target.dispatchEvent(new KeyboardEvent('keyup', {{ key: keyName, bubbles: true, cancelable: true }}));
+    if (keyName === 'Enter' && target && target.form) {{
+      if (typeof target.form.requestSubmit === 'function') target.form.requestSubmit();
+      else target.form.submit();
+    }}
+  }} else if (act === 'scroll') {{
+    window.scrollBy({{ top: dy, behavior: 'smooth' }});
+  }}
+}})();"##,
+        act_json = act_json,
+        sel_json = sel_json,
+        txt_json = txt_json,
+        val_json = val_json,
+        key_json = key_json,
+        dy = dy,
+    );
+
+    let _ = wv.eval(script);
+    GitActionResult { ok: true, message: "ok".to_string() }
+}
+
+#[tauri::command]
 fn open_native_browser_window(app: tauri::AppHandle, url: String) -> GitActionResult {
     use tauri::Manager;
     let parsed = match url.trim().parse::<tauri::Url>() {
@@ -1484,6 +1640,61 @@ fn open_native_browser_window(app: tauri::AppHandle, url: String) -> GitActionRe
     }
 }
 
+#[tauri::command]
+fn read_clipboard_text() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::c_void;
+        const CF_UNICODETEXT: u32 = 13;
+        #[link(name = "user32")]
+        extern "system" {
+            fn OpenClipboard(hwnd: *mut c_void) -> i32;
+            fn CloseClipboard() -> i32;
+            fn GetClipboardData(format: u32) -> *mut c_void;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalLock(hmem: *mut c_void) -> *const u16;
+            fn GlobalUnlock(hmem: *mut c_void) -> i32;
+        }
+        unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                return Err("无法打开剪贴板".to_string());
+            }
+            let handle = GetClipboardData(CF_UNICODETEXT);
+            if handle.is_null() {
+                CloseClipboard();
+                return Ok(String::new());
+            }
+            let ptr = GlobalLock(handle);
+            if ptr.is_null() {
+                CloseClipboard();
+                return Ok(String::new());
+            }
+            let mut len = 0usize;
+            while *ptr.add(len) != 0 {
+                len += 1;
+            }
+            let slice = std::slice::from_raw_parts(ptr, len);
+            let text = String::from_utf16_lossy(slice);
+            GlobalUnlock(handle);
+            CloseClipboard();
+            Ok(text)
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("pbpaste")
+            .output()
+            .map_err(|e| e.to_string())?;
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        Ok(String::new())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1509,7 +1720,10 @@ pub fn run() {
             git_branch_action,
             open_native_browser_window,
             sync_embedded_browser,
-            control_embedded_browser
+            control_embedded_browser,
+            exec_embedded_browser_step,
+            get_embedded_browser_url,
+            read_clipboard_text
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Workbench");

@@ -73,11 +73,11 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
                         className="w-full text-left"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-mono text-slate-400">{n.repo}</span>
-                          <span className="text-[10px] text-slate-400">{n.time}</span>
+                          <span className="text-[10px] font-mono text-slate-500">{n.repo}</span>
+                          <span className="text-[10px] text-slate-500">{n.time}</span>
                         </div>
                         <div className="text-xs font-semibold text-slate-900 mt-0.5">{n.title}</div>
-                        <div className="text-[11px] text-slate-500 mt-1 leading-relaxed">{n.desc}</div>
+                        <div className="text-[11px] text-slate-600 mt-1 leading-relaxed">{n.desc}</div>
                       </button>
                       {n.fixPrompt && onFixFromAlert && (
                         <button
@@ -98,12 +98,12 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
           ) : (
             globalAudit.map(({ taskNo, log }) => (
               <div key={`${taskNo}-${log.id}`} className="p-3 rounded-xl border border-slate-100 bg-slate-50/70 text-xs">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-slate-800"><span className="font-mono text-slate-900 mr-1.5">{taskNo}</span>{log.title}</span>
-                  <span className="font-mono text-[10px] text-slate-400">{log.time}</span>
+                  <span className="font-mono text-[10px] text-slate-500 shrink-0">{log.time}</span>
                 </div>
-                <div className="text-[11px] text-slate-500 mt-1">{log.desc}</div>
-                <div className="text-[10px] text-slate-400 mt-0.5">执行方：{log.actor}</div>
+                <div className="text-[11px] text-slate-600 mt-1">{log.desc}</div>
+                <div className="text-[10px] text-slate-500 mt-0.5">执行方：{log.actor}</div>
               </div>
             ))
           )}

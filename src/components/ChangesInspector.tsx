@@ -94,17 +94,30 @@ export default function ChangesInspector({
     const startX = e.clientX
     const asideEl = (e.currentTarget as HTMLElement).parentElement
     const startW = asideEl ? asideEl.getBoundingClientRect().width : customWidth ?? 440
+    let latest = Math.round(startW)
+    let rafId: number | null = null
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'col-resize'
     const onMove = (mv: MouseEvent) => {
       const maxW = Math.min(920, Math.max(420, window.innerWidth - 360))
-      const next = Math.round(Math.min(maxW, Math.max(320, startW + (startX - mv.clientX))))
-      setCustomWidth(next)
-      try {
-        localStorage.setItem('starark_inspector_width', String(next))
-      } catch { /* ignore */ }
+      latest = Math.round(Math.min(maxW, Math.max(320, startW + (startX - mv.clientX))))
+      if (asideEl && rafId === null) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null
+          asideEl.style.width = `${latest}px`
+        })
+      }
     }
     const onUp = () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+      document.body.style.userSelect = ''
+      document.body.style.cursor = ''
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
+      setCustomWidth(latest)
+      try {
+        localStorage.setItem('starark_inspector_width', String(latest))
+      } catch { /* ignore */ }
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
@@ -156,8 +169,10 @@ export default function ChangesInspector({
             localStorage.removeItem('starark_inspector_width')
           } catch { /* ignore */ }
         }}
-        className="hidden lg:block absolute inset-y-0 -left-1 w-2 cursor-col-resize z-30 hover:bg-blue-500/30 transition-colors"
-      />
+        className="hidden lg:flex justify-end absolute inset-y-0 left-0 w-1.5 -translate-x-full cursor-col-resize z-20 group"
+      >
+        <div className="w-[2px] h-full bg-transparent group-hover:bg-blue-500/60 transition-colors" />
+      </div>
       <div className="h-11 shrink-0 px-3 border-b border-slate-100 flex items-center justify-between gap-2">
         <div className="inline-flex items-center rounded-lg border border-slate-200/80 bg-[#F6F7F9] p-0.5 text-[11.5px]">
           <button

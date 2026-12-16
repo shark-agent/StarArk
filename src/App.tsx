@@ -64,6 +64,7 @@ import {
   pollRepoWatch,
   previewThreeWayMerge,
   providerKind,
+  readClipboardText,
   rollbackFilePatches,
   runRepoCommand,
   sandboxWorktreeVerify,
@@ -75,7 +76,7 @@ import { buildHandoverPrompt, compactThreadMessages, formatTokenCount, mergeToke
 import { computeLineDiff } from './utils/diff'
 import { callProviderChatWithRetry } from './utils/providerErrors'
 import { copyTextToClipboard } from './utils/threadShare'
-import { getShortcutBinding, matchesShortcut } from './utils/shortcuts'
+import { formatShortcutLabel, getShortcutBinding, matchesShortcut } from './utils/shortcuts'
 import TopBar from './components/TopBar'
 import ThreadSidebar from './components/ThreadSidebar'
 import ChatThreadView from './components/ChatThreadView'
@@ -391,6 +392,21 @@ export default function App() {
   }, [paletteOpen, notifyOpen, onboardingOpen, contextMenu, shareThreadId, renameModal, shortcutsOpen, aboutOpen, globalSearchOpen])
 
   useEffect(() => {
+    const onBrowserOpen = () => {
+      if (!activeThreadId) return
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === activeThreadId
+            ? { ...t, reviewTab: 'browser', reviewOpen: true, inspectorDismissed: false }
+            : t,
+        ),
+      )
+    }
+    window.addEventListener('starark:browser-open', onBrowserOpen)
+    return () => window.removeEventListener('starark:browser-open', onBrowserOpen)
+  }, [activeThreadId])
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const sc = settings.shortcuts
       if (matchesShortcut(e, getShortcutBinding(sc, 'globalSearch'))) {
@@ -625,7 +641,7 @@ export default function App() {
 
   const openBrowser = () => {
     if (!activeThread) return
-    patchThread(activeThread.id, (t) => ({ ...t, reviewTab: 'browser', reviewOpen: true }))
+    patchThread(activeThread.id, (t) => ({ ...t, reviewTab: 'browser', reviewOpen: true, inspectorDismissed: false }))
   }
 
   const archiveThread = (id: string, archived: boolean) => {
@@ -1118,6 +1134,7 @@ export default function App() {
           traces: pc.traces,
           command: pc.command,
           approved,
+          pendingAction: pc.pendingAction,
         },
       },
       usedSkill,
@@ -1812,19 +1829,19 @@ export default function App() {
               icon: <Quote size={13} />,
               disabled: !canEdit,
               onSelect: () => {
-                void navigator.clipboard?.readText?.().then((txt) => {
+                void readClipboardText().then((txt) => {
                   if (!txt) return
                   target.focus()
                   target.setRangeText(txt, start, end, 'end')
                   target.dispatchEvent(new Event('input', { bubbles: true }))
-                }).catch(() => undefined)
+                })
               },
               dividerAfter: true,
             },
             {
               id: 'select-all',
               label: '全选',
-              shortcut: '⌘A',
+              shortcut: formatShortcutLabel('Mod+A'),
               onSelect: () => {
                 target.focus()
                 target.select()
@@ -1878,7 +1895,7 @@ export default function App() {
             id: 'new',
             label: '新建对话',
             icon: <MessageSquarePlus size={13} />,
-            shortcut: '⌘N',
+            shortcut: formatShortcutLabel('Mod+N'),
             onSelect: createNewThread,
           },
           {
@@ -1901,7 +1918,7 @@ export default function App() {
             id: 'cmd',
             label: '全局命令面板',
             icon: <Command size={13} />,
-            shortcut: '⌘K',
+            shortcut: formatShortcutLabel('Mod+K'),
             onSelect: () => setPaletteOpen(true),
             dividerAfter: true,
           },

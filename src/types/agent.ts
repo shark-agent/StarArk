@@ -49,6 +49,7 @@ export interface PendingCommandApproval {
   priorTurnsCount: number
   skillId?: string
   traces: ToolTraceItem[]
+  pendingAction?: Record<string, unknown>
 }
 
 export type ProviderErrorCode =

@@ -18,12 +18,13 @@ import {
   Menu,
   Minus,
   Square,
-  Sparkles,
   X,
 } from 'lucide-react'
 import type { AgentThread, RepoItem, Skill, ViewMode } from '../types/agent'
+import { formatShortcutLabel } from '../utils/shortcuts'
 import StatusBadge, { type TaskStatus } from './StatusBadge'
 import { KbdK } from './ui/Controls'
+import { StarArkLogo } from './ui/StarArkLogo'
 import { Tooltip } from './ui/Tooltip'
 
 interface Props {
@@ -89,7 +90,7 @@ export default function TopBar({
   threads,
   skills,
   repos,
-  activeRepoId,
+  activeRepoId: _activeRepoId,
   onPickRepo,
   onOpenOnboarding,
   open,
@@ -103,8 +104,8 @@ export default function TopBar({
   unreadCount,
   onOpenNotify,
   ideName,
-  watchActive,
-  onToggleWatch,
+  watchActive: _watchActive,
+  onToggleWatch: _onToggleWatch,
   onOpenIde,
   onToggleMobileSidebar,
   sidebarCollapsed,
@@ -114,7 +115,6 @@ export default function TopBar({
   const [q, setQ] = useState('')
   const [toast, setToast] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
-  const activeRepo = repos.find((r) => r.id === activeRepoId) ?? repos[0]
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -147,7 +147,7 @@ export default function TopBar({
   const quickActions = [
     {
       label: '新建自然语言对话',
-      kbd: '⌘N',
+      kbd: formatShortcutLabel('Mod+N'),
       icon: <MessageSquarePlus size={14} className="text-slate-700" />,
       act: () => { onNewThread(); setOpen(false) },
     },
@@ -157,13 +157,13 @@ export default function TopBar({
             ? [
                 {
                   label: 'Worktree 影子沙箱预演',
-                  kbd: '⌘⇧T',
+                  kbd: formatShortcutLabel('Mod+Shift+T'),
                   icon: <Play size={14} className="text-blue-600" />,
                   act: () => { onRunTests(); pop('已触发 Worktree 影子沙箱预演') },
                 },
                 {
                   label: '应用当前补丁到本地工作区',
-                  kbd: '⌘↵',
+                  kbd: formatShortcutLabel('Mod+Enter'),
                   icon: <Check size={14} className="text-emerald-600" />,
                   act: () => { onApprove(); pop('已提交应用补丁指令') },
                 },
@@ -171,7 +171,7 @@ export default function TopBar({
             : []),
           {
             label: `在 ${ideName} 中打开 ${activeThread.files[0].file}:${activeThread.files[0].startLine}`,
-            kbd: '⌘O',
+            kbd: formatShortcutLabel('Mod+O'),
             icon: <Code2 size={14} className="text-slate-500" />,
             act: () => { onOpenIde?.(activeThread.files[0].file, activeThread.files[0].startLine); pop(`正在唤醒 ${ideName}`) },
           },
@@ -252,22 +252,18 @@ export default function TopBar({
           )}
 
           <div className="flex items-center gap-2 text-[13px] min-w-0 text-slate-500">
-            <button onClick={() => onNavigate('chat')} className="inline-flex items-center gap-1.5 hover:text-slate-950 transition shrink-0 font-bold text-slate-900 tracking-tight">
-              <span className="w-6 h-6 rounded-lg bg-[#EEF2FF] text-[#4268E8] grid place-items-center shrink-0">
-                <Sparkles size={14} strokeWidth={2.4} />
-              </span>
+            <button onClick={() => onNavigate('chat')} className="inline-flex items-center gap-2 hover:text-slate-950 transition shrink-0 font-bold text-slate-900 tracking-tight">
+              <StarArkLogo size={22} />
               <span className="text-[14px]">StarArk</span>
             </button>
-            <span className="text-slate-300 shrink-0">/</span>
-            {view === 'settings' && <span className="text-slate-900 font-semibold truncate">设置中心</span>}
-            {view === 'skill' && <span className="text-slate-900 font-semibold truncate">{activeSkill?.name ?? '技能模板'}</span>}
-            {view === 'chat' && activeThread && (
+            {view === 'skill' && (
               <>
-                <span className="text-slate-800 font-semibold truncate max-w-[160px] lg:max-w-[240px]">
-                  {activeThread.repoName ? `${activeThread.repoName}${activeThread.branch ? ` / ${activeThread.branch}` : ''}` : (activeThread.title || '新对话')}
-                </span>
-                {(status === 'running' || activeThread.files.length > 0) && <StatusBadge status={status} />}
+                <span className="text-slate-300 shrink-0">/</span>
+                <span className="text-slate-900 font-semibold truncate">{activeSkill?.name ?? '技能模板'}</span>
               </>
+            )}
+            {view === 'chat' && activeThread && (status === 'running' || activeThread.files.length > 0) && (
+              <StatusBadge status={status} />
             )}
           </div>
         </div>
@@ -290,37 +286,10 @@ export default function TopBar({
             <Search size={15} />
           </button>
 
-          {activeRepo && (
-            <Tooltip content={`项目 ${activeRepo.name} (${activeRepo.status}) · 点击切换保存即检`}>
-              <button
-                onClick={onToggleWatch}
-                className={`hidden md:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border text-[11.5px] whitespace-nowrap shrink-0 transition ${
-                  watchActive
-                    ? 'border-[#C7D2FE] text-[#4268E8] bg-[#EEF2FF]'
-                    : 'border-slate-200 text-slate-600 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${watchActive ? 'bg-[#4268E8] breathe' : 'bg-emerald-500'}`} />
-                <span>{watchActive ? '保存即检：开' : '监听中'}</span>
-              </button>
-            </Tooltip>
-          )}
-
           <Tooltip content="通知与审计追踪">
             <button onClick={onOpenNotify} aria-label="通知与审计" className="relative p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 shrink-0 transition">
               <Bell size={16} />
               {unreadCount > 0 && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-rose-500 ring-2 ring-white" />}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="设置中心">
-            <button
-              type="button"
-              onClick={() => onNavigate('settings')}
-              aria-label="开发者工作区"
-              className="w-7 h-7 rounded-full bg-[#4268E8] hover:bg-[#3557D0] text-white text-[11.5px] font-semibold grid place-items-center shrink-0 transition"
-            >
-              S
             </button>
           </Tooltip>
 

@@ -810,7 +810,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                     />
                   </div>
                   <div>
-                    <span className="text-xs font-medium text-slate-700 block mb-1.5">外部编辑器跳转 (⌘O)</span>
+                    <span className="text-xs font-medium text-slate-700 block mb-1.5">外部编辑器跳转 ({formatShortcutLabel('Mod+O')})</span>
                     <SelectMenu
                       value={settings.ide}
                       options={[

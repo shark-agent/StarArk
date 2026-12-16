@@ -15,8 +15,8 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Inter', 'PingFang SC', 'Microsoft YaHei', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono', 'Consolas', 'monospace'],
+        sans: ['PingFang SC', 'Microsoft YaHei', 'Segoe UI', 'system-ui', 'sans-serif'],
+        mono: ['Cascadia Mono', 'JetBrains Mono', 'Consolas', 'monospace'],
       },
     },
   },

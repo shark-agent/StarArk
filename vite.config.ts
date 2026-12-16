@@ -16,10 +16,21 @@ const liveBrowserSessions = new Map<
     child: ChildProcess
     ws: WebSocket
     tempProfile: string
+    keepProfile?: boolean
     cdp: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>
+    consoleErrors: string[]
+    failedRequests: string[]
     idleTimer: NodeJS.Timeout
   }
 >()
+
+function persistentBrowserProfileDir(sessionId: string): string {
+  const home = process.env.USERPROFILE || process.env.HOME || os.homedir()
+  const safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'default'
+  const dir = path.join(home, '.starark-workbench', 'browser-profile', safeId)
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
 
 function closeLiveBrowserSession(id: string) {
   const s = liveBrowserSessions.get(id)
@@ -28,7 +39,9 @@ function closeLiveBrowserSession(id: string) {
   clearTimeout(s.idleTimer)
   try { s.ws.close() } catch { /* ignore */ }
   try { s.child.kill('SIGKILL') } catch { /* ignore */ }
-  try { fs.rmSync(s.tempProfile, { recursive: true, force: true }) } catch { /* ignore */ }
+  if (!s.keepProfile) {
+    try { fs.rmSync(s.tempProfile, { recursive: true, force: true }) } catch { /* ignore */ }
+  }
 }
 
 function sharedStatePath(): string {
@@ -1388,6 +1401,96 @@ function desktopBridgePlugin(): Plugin {
           }
 
 
+          if (urlPath === '/api/web-search' && req.method === 'POST') {
+            const { query = '', limit = 6 } = (await readJsonBody(req)) as { query?: string; limit?: number }
+            const q = query.trim()
+            const maxItems = Math.min(Math.max(Number(limit) || 6, 1), 10)
+            if (!q) {
+              res.end(JSON.stringify({ ok: false, engine: '', results: [], message: '搜索关键词不能为空' }))
+              return
+            }
+            const decodeHtml = (s: string) =>
+              s
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/&amp;/g, '&')
+                .replace(/&lt;/g, '<')
+                .replace(/&gt;/g, '>')
+                .replace(/&quot;/g, '"')
+                .replace(/&#39;/g, "'")
+                .replace(/&nbsp;/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+            const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+            const results: { title: string; url: string; snippet: string }[] = []
+            let engine = ''
+
+            try {
+              const ddgResp = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, {
+                headers: { 'User-Agent': ua, 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+                signal: AbortSignal.timeout(8000),
+              })
+              if (ddgResp.ok) {
+                const html = await ddgResp.text()
+                const blockRe = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/div>)?/gi
+                let m: RegExpExecArray | null
+                while ((m = blockRe.exec(html)) && results.length < maxItems) {
+                  let href = m[1]
+                  const uddg = href.match(/[?&]uddg=([^&]+)/)
+                  if (uddg) {
+                    try { href = decodeURIComponent(uddg[1]) } catch { /* ignore */ }
+                  }
+                  const title = decodeHtml(m[2] || '')
+                  const snippet = decodeHtml(m[3] || m[4] || '')
+                  if (title && /^https?:\/\//i.test(href)) {
+                    results.push({ title, url: href, snippet })
+                  }
+                }
+                if (results.length > 0) engine = 'duckduckgo'
+              }
+            } catch {
+              // fallback to Bing
+            }
+
+            if (results.length === 0) {
+              try {
+                const bingResp = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(q)}`, {
+                  headers: { 'User-Agent': ua, 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' },
+                  signal: AbortSignal.timeout(8000),
+                })
+                if (bingResp.ok) {
+                  const html = await bingResp.text()
+                  const liRe = /<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>([\s\S]*?)<\/li>/gi
+                  let m: RegExpExecArray | null
+                  while ((m = liRe.exec(html)) && results.length < maxItems) {
+                    const block = m[1]
+                    const aMatch = block.match(/<h2[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i)
+                    if (!aMatch) continue
+                    const href = aMatch[1]
+                    const title = decodeHtml(aMatch[2] || '')
+                    const pMatch = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i)
+                    const snippet = decodeHtml(pMatch ? pMatch[1] : '')
+                    if (title && /^https?:\/\//i.test(href)) {
+                      results.push({ title, url: href, snippet })
+                    }
+                  }
+                  if (results.length > 0) engine = 'bing'
+                }
+              } catch {
+                // ignore
+              }
+            }
+
+            res.end(
+              JSON.stringify(
+                results.length > 0
+                  ? { ok: true, engine, results }
+                  : { ok: false, engine: engine || 'none', results: [], message: '未获取到搜索结果（可能是网络受限或被目标搜索引擎限流）' },
+              ),
+            )
+            return
+          }
+
+
           if (urlPath === '/api/browser/inspect' && req.method === 'POST') {
             const { url = '' } = (await readJsonBody(req)) as { url?: string }
             const target = url.trim()
@@ -1514,7 +1617,10 @@ function desktopBridgePlugin(): Plugin {
                     const args = Array.isArray(msg.params.args) ? msg.params.args.map((a: { value?: unknown; description?: string }) => String(a.value ?? a.description ?? '')).join(' ') : ''
                     consoleErrors.push(args || 'console.error')
                   } else if (msg.method === 'Network.loadingFailed') {
-                    failedRequests.push(String(msg.params?.errorText || 'Network loading failed'))
+                    const errText = String(msg.params?.errorText || 'Network loading failed')
+                    if (errText !== 'net::ERR_ABORTED') {
+                      failedRequests.push(errText)
+                    }
                   }
                 } catch {
                   // ignore malformed CDP event
@@ -1611,15 +1717,23 @@ function desktopBridgePlugin(): Plugin {
               y = 0,
               deltaY = 0,
               text = '',
+              selector = '',
+              value = '',
+              key = '',
+              ms = 500,
               submit = false,
             } = (await readJsonBody(req)) as {
               sessionId?: string
-              action?: 'open' | 'click' | 'scroll' | 'type' | 'back' | 'refresh' | 'close'
+              action?: 'open' | 'click' | 'hover' | 'scroll' | 'type' | 'select' | 'press_key' | 'wait' | 'back' | 'refresh' | 'close'
               url?: string
               x?: number
               y?: number
               deltaY?: number
               text?: string
+              selector?: string
+              value?: string
+              key?: string
+              ms?: number
               submit?: boolean
             }
 
@@ -1645,43 +1759,72 @@ function desktopBridgePlugin(): Plugin {
               ].find((p) => fs.existsSync(p))
               if (!browserBin) throw new Error('未检测到本地 Edge / Chrome 可执行文件')
 
-              const tempProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'starark-live-'))
-              const child = spawn(
-                browserBin,
-                [
-                  '--headless=new',
-                  '--disable-gpu',
-                  '--no-first-run',
-                  '--no-default-browser-check',
-                  '--window-size=1280,800',
-                  '--remote-debugging-port=0',
-                  `--user-data-dir=${tempProfile}`,
-                  'about:blank',
-                ],
-                { stdio: ['ignore', 'ignore', 'pipe'] },
-              )
-              const devPort = await new Promise<number>((resolve, reject) => {
-                const timer = setTimeout(() => reject(new Error('启动实时浏览器超时')), 8000)
-                let errBuf = ''
-                child.stderr?.on('data', (d: Buffer) => {
-                  errBuf += d.toString('utf8')
-                  const m = errBuf.match(/ws:\/\/127\.0\.0\.1:(\d+)\//)
-                  if (m) {
-                    clearTimeout(timer)
-                    resolve(Number(m[1]))
-                  }
-                })
-                child.on('exit', (code) => {
-                  clearTimeout(timer)
-                  reject(new Error(`浏览器退出 (${code})`))
-                })
-              })
+              const launchWithProfile = async (profileDir: string) => {
+                for (const lockName of ['SingletonLock', 'SingletonCookie', 'SingletonSocket', 'lockfile']) {
+                  try { fs.rmSync(path.join(profileDir, lockName), { force: true }) } catch { /* ignore */ }
+                }
+                const c = spawn(
+                  browserBin,
+                  [
+                    '--headless=new',
+                    '--disable-gpu',
+                    '--no-first-run',
+                    '--no-default-browser-check',
+                    '--window-size=1280,800',
+                    '--remote-debugging-port=0',
+                    `--user-data-dir=${profileDir}`,
+                    'about:blank',
+                  ],
+                  { stdio: ['ignore', 'ignore', 'pipe'] },
+                )
+                try {
+                  const port = await new Promise<number>((resolve, reject) => {
+                    const timer = setTimeout(() => reject(new Error('启动实时浏览器超时')), 8000)
+                    let errBuf = ''
+                    c.stderr?.on('data', (d: Buffer) => {
+                      errBuf += d.toString('utf8')
+                      const m = errBuf.match(/ws:\/\/127\.0\.0\.1:(\d+)\//)
+                      if (m) {
+                        clearTimeout(timer)
+                        resolve(Number(m[1]))
+                      }
+                    })
+                    c.on('exit', (code) => {
+                      clearTimeout(timer)
+                      reject(new Error(`浏览器退出 (${code})`))
+                    })
+                  })
+                  return { child: c, devPort: port }
+                } catch (err) {
+                  try { c.kill('SIGKILL') } catch { /* ignore */ }
+                  throw err
+                }
+              }
+
+              let tempProfile = persistentBrowserProfileDir(sessionId)
+              let keepProfile = true
+              let child: ChildProcess
+              let devPort: number
+              try {
+                const launched = await launchWithProfile(tempProfile)
+                child = launched.child
+                devPort = launched.devPort
+              } catch {
+                // If persistent profile is locked by an external process (e.g. exit code 21), fall back to a fresh temp profile
+                tempProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'starark-live-'))
+                keepProfile = false
+                const launched = await launchWithProfile(tempProfile)
+                child = launched.child
+                devPort = launched.devPort
+              }
               const listResp = await fetch(`http://127.0.0.1:${devPort}/json/list`, { signal: AbortSignal.timeout(4000) })
               const targets = (await listResp.json()) as { type: string; webSocketDebuggerUrl?: string }[]
               const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
               if (!pageTarget?.webSocketDebuggerUrl) throw new Error('未找到可用浏览器标签页')
 
               let nextId = 1
+              const consoleErrors: string[] = []
+              const failedRequests: string[] = []
               const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
               const ws = new WebSocket(pageTarget.webSocketDebuggerUrl)
               await new Promise<void>((resolve, reject) => {
@@ -1691,13 +1834,32 @@ function desktopBridgePlugin(): Plugin {
               })
               ws.addEventListener('message', (ev) => {
                 try {
-                  const msg = JSON.parse(String(ev.data)) as { id?: number; result?: Record<string, unknown>; error?: { message?: string } }
+                  const msg = JSON.parse(String(ev.data)) as {
+                    id?: number
+                    method?: string
+                    params?: Record<string, unknown>
+                    result?: Record<string, unknown>
+                    error?: { message?: string }
+                  }
                   if (typeof msg.id === 'number') {
                     const p = pending.get(msg.id)
                     if (p) {
                       pending.delete(msg.id)
                       if (msg.error) p.reject(new Error(msg.error.message || 'CDP error'))
                       else p.resolve(msg.result || {})
+                    }
+                  } else if (msg.method === 'Runtime.exceptionThrown') {
+                    const ex = (msg.params?.exceptionDetails as { text?: string } | undefined)?.text || 'Runtime exception'
+                    consoleErrors.push(ex)
+                  } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
+                    const args = Array.isArray(msg.params.args)
+                      ? msg.params.args.map((a: { value?: unknown; description?: string }) => String(a.value ?? a.description ?? '')).join(' ')
+                      : ''
+                    consoleErrors.push(args || 'console.error')
+                  } else if (msg.method === 'Network.loadingFailed') {
+                    const errText = String(msg.params?.errorText || 'Network loading failed')
+                    if (errText !== 'net::ERR_ABORTED') {
+                      failedRequests.push(errText)
                     }
                   }
                 } catch { /* ignore */ }
@@ -1718,11 +1880,15 @@ function desktopBridgePlugin(): Plugin {
 
               await cdp('Page.enable')
               await cdp('Runtime.enable')
+              await cdp('Network.enable')
               const sess = {
                 child,
                 ws,
                 tempProfile,
+                keepProfile,
                 cdp,
+                consoleErrors,
+                failedRequests,
                 idleTimer: setTimeout(() => closeLiveBrowserSession(sessionId), 5 * 60 * 1000),
               }
               liveBrowserSessions.set(sessionId, sess)
@@ -1731,45 +1897,232 @@ function desktopBridgePlugin(): Plugin {
 
             try {
               const sess = await getOrCreateSession()
+              let cursor: { x: number; y: number; action: string } | undefined
+              let highlightRect: { left: number; top: number; width: number; height: number } | undefined
+
+              const locateSelector = async (sel: string) => {
+                const locRes = await sess.cdp('Runtime.evaluate', {
+                  expression: `(() => {
+                    const el = document.querySelector(${JSON.stringify(sel)});
+                    if (!el) return null;
+                    el.scrollIntoView({ block: 'center', inline: 'center' });
+                    const r = el.getBoundingClientRect();
+                    return JSON.stringify({
+                      x: Math.round(r.left + r.width / 2),
+                      y: Math.round(r.top + r.height / 2),
+                      rect: { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }
+                    });
+                  })()`,
+                  returnByValue: true,
+                })
+                const raw = (locRes.result as { value?: string | null } | undefined)?.value
+                if (!raw) return null
+                return JSON.parse(String(raw)) as { x: number; y: number; rect: { left: number; top: number; width: number; height: number } }
+              }
+
+              const waitForPageStable = async (minDelayMs = 450, maxWaitMs = 4000) => {
+                await new Promise((r) => setTimeout(r, minDelayMs))
+                const deadline = Date.now() + maxWaitMs
+                while (Date.now() < deadline) {
+                  try {
+                    const stateEval = await sess.cdp('Runtime.evaluate', {
+                      expression: 'document.readyState',
+                      returnByValue: true,
+                    })
+                    const rs = String((stateEval.result as { value?: unknown } | undefined)?.value || '')
+                    if (rs === 'complete') break
+                  } catch {
+                    // Page context may be mid-navigation; retry until ready
+                  }
+                  await new Promise((r) => setTimeout(r, 200))
+                }
+                await new Promise((r) => setTimeout(r, 250))
+              }
+
               if (action === 'open') {
                 const targetUrl = url.trim()
                 if (!/^https?:\/\//i.test(targetUrl)) throw new Error('仅支持 http:// 或 https:// URL')
+                try {
+                  const parsed = new URL(targetUrl)
+                  const reqOrigin = req.headers.host ? `http://${req.headers.host}` : 'http://localhost:5173'
+                  if (parsed.origin === reqOrigin) {
+                    throw new Error('已拦截对工作台自身端口的递归浏览器操作')
+                  }
+                } catch (err) {
+                  if (err instanceof Error && err.message.includes('工作台自身端口')) throw err
+                }
+                sess.consoleErrors.length = 0
+                sess.failedRequests.length = 0
                 await sess.cdp('Page.navigate', { url: targetUrl })
-                await new Promise((r) => setTimeout(r, 900))
+                await waitForPageStable(600, 4500)
               } else if (action === 'refresh') {
+                sess.consoleErrors.length = 0
+                sess.failedRequests.length = 0
                 await sess.cdp('Page.reload', {})
-                await new Promise((r) => setTimeout(r, 700))
+                await waitForPageStable(500, 4000)
               } else if (action === 'back') {
                 await sess.cdp('Runtime.evaluate', { expression: 'history.back()' })
-                await new Promise((r) => setTimeout(r, 500))
-              } else if (action === 'click') {
-                await sess.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
-                await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
-                await new Promise((r) => setTimeout(r, 500))
+                await waitForPageStable(400, 3000)
+              } else if (action === 'click' || action === 'hover') {
+                let cx = x
+                let cy = y
+                if (selector.trim()) {
+                  const loc = await locateSelector(selector)
+                  if (!loc) throw new Error(`未找到目标元素: ${selector}`)
+                  cx = loc.x
+                  cy = loc.y
+                  highlightRect = loc.rect
+                }
+                await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy })
+                if (action === 'click') {
+                  await sess.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', clickCount: 1 })
+                  await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'left', clickCount: 1 })
+                }
+                cursor = { x: cx, y: cy, action }
+                if (action === 'click') {
+                  await waitForPageStable(450, 3500)
+                } else {
+                  await new Promise((r) => setTimeout(r, 250))
+                }
               } else if (action === 'scroll') {
-                await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY })
+                await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: x || 640, y: y || 400, deltaX: 0, deltaY })
+                cursor = { x: x || 640, y: y || 400, action: 'scroll' }
                 await new Promise((r) => setTimeout(r, 250))
               } else if (action === 'type') {
+                if (selector.trim()) {
+                  const loc = await locateSelector(selector)
+                  if (!loc) throw new Error(`未找到可输入元素: ${selector}`)
+                  highlightRect = loc.rect
+                  cursor = { x: loc.x, y: loc.y, action: 'type' }
+                  await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: loc.x, y: loc.y })
+                  await sess.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: loc.x, y: loc.y, button: 'left', clickCount: 1 })
+                  await sess.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: loc.x, y: loc.y, button: 'left', clickCount: 1 })
+                  await sess.cdp('Runtime.evaluate', {
+                    expression: `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (el) { el.focus(); if ('value' in el) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } } })()`,
+                  })
+                }
                 if (text) await sess.cdp('Input.insertText', { text })
                 if (submit) {
-                  await sess.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', windowsVirtualKeyCode: 13 })
-                  await sess.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', windowsVirtualKeyCode: 13 })
+                  await sess.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r' })
+                  await sess.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+                  await waitForPageStable(500, 4000)
+                } else {
+                  await new Promise((r) => setTimeout(r, 350))
                 }
-                await new Promise((r) => setTimeout(r, 400))
+              } else if (action === 'select') {
+                const targetVal = value || text
+                if (!selector.trim()) throw new Error('select 动作需要提供 selector')
+                const loc = await locateSelector(selector)
+                if (!loc) throw new Error(`未找到下拉框元素: ${selector}`)
+                highlightRect = loc.rect
+                cursor = { x: loc.x, y: loc.y, action: 'select' }
+                const selRes = await sess.cdp('Runtime.evaluate', {
+                  expression: `(() => {
+                    const el = document.querySelector(${JSON.stringify(selector)});
+                    if (!el) return false;
+                    el.value = ${JSON.stringify(targetVal)};
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                    return true;
+                  })()`,
+                  returnByValue: true,
+                })
+                if (!Boolean((selRes.result as { value?: unknown } | undefined)?.value)) {
+                  throw new Error(`设置下拉框值失败: ${selector}`)
+                }
+                await new Promise((r) => setTimeout(r, 300))
+              } else if (action === 'press_key') {
+                const k = (key || text || 'Enter').trim()
+                const keyMap: Record<string, number> = {
+                  Enter: 13,
+                  Escape: 27,
+                  Tab: 9,
+                  Backspace: 8,
+                  ArrowDown: 40,
+                  ArrowUp: 38,
+                  Space: 32,
+                }
+                const code = keyMap[k] ?? k.charCodeAt(0)
+                const keyChar = k === 'Enter' ? '\r' : k === 'Space' ? ' ' : undefined
+                await sess.cdp('Input.dispatchKeyEvent', {
+                  type: 'keyDown',
+                  key: k === 'Space' ? ' ' : k,
+                  code: k.length === 1 ? `Key${k.toUpperCase()}` : k,
+                  windowsVirtualKeyCode: code,
+                  nativeVirtualKeyCode: code,
+                  ...(keyChar ? { text: keyChar } : {}),
+                })
+                await sess.cdp('Input.dispatchKeyEvent', {
+                  type: 'keyUp',
+                  key: k === 'Space' ? ' ' : k,
+                  code: k.length === 1 ? `Key${k.toUpperCase()}` : k,
+                  windowsVirtualKeyCode: code,
+                  nativeVirtualKeyCode: code,
+                })
+                if (k === 'Enter') {
+                  await waitForPageStable(500, 4000)
+                } else {
+                  await new Promise((r) => setTimeout(r, 300))
+                }
+              } else if (action === 'wait') {
+                const waitMs = Math.min(Math.max(Number(ms) || 500, 100), 5000)
+                await new Promise((r) => setTimeout(r, waitMs))
               }
 
               const infoEval = await sess.cdp('Runtime.evaluate', {
-                expression: 'JSON.stringify({ url: location.href, title: document.title || "" })',
+                expression: `(() => {
+                  const els = Array.from(document.querySelectorAll('input,textarea,select,button,[role="button"],a[href]'))
+                    .filter((el) => {
+                      const r = el.getBoundingClientRect();
+                      const st = getComputedStyle(el);
+                      return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+                    })
+                    .slice(0, 50)
+                    .map((el, idx) => {
+                      const tag = el.tagName.toLowerCase();
+                      const id = el.id ? '#' + el.id : '';
+                      const name = el.getAttribute('name') ? '[name="' + el.getAttribute('name') + '"]' : '';
+                      const rawHref = tag === 'a' ? (el.getAttribute('href') || '').trim() : '';
+                      const hrefSel = rawHref && !rawHref.startsWith('javascript:') && rawHref.length <= 120 && !rawHref.includes('"')
+                        ? 'a[href="' + rawHref + '"]'
+                        : '';
+                      const cls = !id && !name && !hrefSel && typeof el.className === 'string' && el.className.trim()
+                        ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.')
+                        : '';
+                      const selector = id || (tag + name) || hrefSel || (tag + cls) || tag;
+                      const txt = (el.textContent || el.getAttribute('placeholder') || el.getAttribute('aria-label') || el.getAttribute('value') || '').replace(/\\s+/g, ' ').trim().slice(0, 48);
+                      return { index: idx + 1, tag, text: txt, selector, href: rawHref ? rawHref.slice(0, 120) : undefined, type: el.getAttribute('type') || undefined };
+                    });
+                  return JSON.stringify({
+                    url: location.href,
+                    title: document.title || '',
+                    textPreview: (document.body?.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 1200),
+                    interactiveElements: els
+                  });
+                })()`,
                 returnByValue: true,
               })
-              const info = JSON.parse(String((infoEval.result as { value?: string } | undefined)?.value || '{}')) as { url?: string; title?: string }
+              const info = JSON.parse(String((infoEval.result as { value?: string } | undefined)?.value || '{}')) as {
+                url?: string
+                title?: string
+                textPreview?: string
+                interactiveElements?: { index: number; tag: string; text: string; selector: string; href?: string; type?: string }[]
+              }
               const shot = await sess.cdp('Page.captureScreenshot', { format: 'png' })
               res.end(
                 JSON.stringify({
                   ok: true,
                   url: info.url || url,
                   title: info.title || '',
+                  textPreview: info.textPreview || '',
+                  consoleErrors: [...sess.consoleErrors],
+                  failedRequests: [...sess.failedRequests],
                   screenshotDataUrl: shot.data ? `data:image/png;base64,${String(shot.data)}` : '',
+                  cursor,
+                  highlightRect,
+                  viewportWidth: 1280,
+                  viewportHeight: 800,
+                  interactiveElements: info.interactiveElements || [],
                 }),
               )
             } catch (e) {
@@ -2256,6 +2609,11 @@ function desktopBridgePlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), desktopBridgePlugin()],
+  resolve: {
+    alias: {
+      'lucide-react': path.resolve(__dirname, 'src/components/ui/LucideIcons.tsx'),
+    },
+  },
   server: {
     hmr: {
       overlay: false,

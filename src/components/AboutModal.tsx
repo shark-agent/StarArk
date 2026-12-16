@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Copy, Cpu, FolderGit2, Info, X } from 'lucide-react'
 import type { RepoItem, WorkbenchSettings } from '../types/agent'
 import { inspectLocalRepo } from '../utils/desktopApi'
+import { StarArkLogo } from './ui/StarArkLogo'
 
 interface Props {
   repos: RepoItem[]
@@ -86,9 +87,7 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
 
         <div className="p-4 space-y-4">
           <div className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
-            <div className="h-10 w-10 rounded-xl bg-[#4268E8] text-white grid place-items-center font-bold text-sm shrink-0">
-              SA
-            </div>
+            <StarArkLogo size={40} className="shadow-sm" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-[14px] font-bold text-slate-900">StarArk Workbench</span>

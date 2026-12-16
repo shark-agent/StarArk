@@ -18,12 +18,19 @@ import {
 } from 'lucide-react'
 import {
   controlEmbeddedBrowser,
+  emitLiveBrowserState,
   fetchGitBranches,
+  getEmbeddedBrowserUrl,
+  getLatestBrowserOpenUrl,
+  getLatestLiveBrowserState,
+  liveBrowserAction,
   openNativeBrowserWindow,
   scanProjectFiles,
   setBrowserOccluded,
   syncEmbeddedBrowser,
   type ControlledBrowserResult,
+  type LiveBrowserStepState,
+  type LiveStepHistoryItem,
 } from '../utils/desktopApi'
 import { Tooltip } from './ui/Tooltip'
 
@@ -52,7 +59,10 @@ function loadHistory(): HistoryEntry[] {
     const raw = localStorage.getItem(HISTORY_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.slice(0, 15) : []
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((item): item is HistoryEntry => Boolean(item && typeof item.url === 'string' && /^https?:\/\//i.test(item.url.trim()) && looksLikeUrl(item.url)))
+      .slice(0, 15)
   } catch {
     return []
   }
@@ -60,7 +70,8 @@ function loadHistory(): HistoryEntry[] {
 
 function saveHistory(list: HistoryEntry[]) {
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 15)))
+    const clean = list.filter((item) => /^https?:\/\//i.test(item.url.trim()) && looksLikeUrl(item.url)).slice(0, 15)
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(clean))
   } catch {
     // ignore storage errors
   }
@@ -123,17 +134,17 @@ function toWebRepoUrl(raw: string): string {
 }
 
 function SiteIcon({ url }: { url: string }) {
+  const [failed, setFailed] = useState(false)
   try {
     const u = new URL(url)
     if (isLocalhostUrl(url)) return <Globe size={13} className="text-blue-600 shrink-0" />
+    if (failed) return <Globe size={13} className="text-slate-400 shrink-0" />
     return (
       <img
         src={`https://www.google.com/s2/favicons?sz=32&domain=${encodeURIComponent(u.hostname)}`}
         alt=""
         className="w-3.5 h-3.5 rounded-xs shrink-0"
-        onError={(e) => {
-          e.currentTarget.style.display = 'none'
-        }}
+        onError={() => setFailed(true)}
       />
     )
   } catch {
@@ -143,13 +154,21 @@ function SiteIcon({ url }: { url: string }) {
 
 export default function BrowserTab({ initialUrl = 'https://github.com', repoPath = '', onOpenFileInTree }: Props) {
   const isTauriEnv = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-  const defaultUrl = isTauriEnv ? initialUrl : 'http://localhost:3000/'
+  const defaultUrl =
+    getLatestLiveBrowserState()?.url ||
+    getLatestBrowserOpenUrl() ||
+    (isTauriEnv ? initialUrl : 'http://localhost:3000/')
 
   const [urlInput, setUrlInput] = useState(defaultUrl)
   const [activeUrl, setActiveUrl] = useState(defaultUrl)
   const [reloadNonce, setReloadNonce] = useState(0)
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop')
   const [agentVerify, setAgentVerify] = useState<ControlledBrowserResult | null>(null)
+  const [liveStep, setLiveStep] = useState<LiveBrowserStepState | null>(() => getLatestLiveBrowserState())
+  const [replayStep, setReplayStep] = useState<LiveStepHistoryItem | null>(null)
+  const [takeoverText, setTakeoverText] = useState('')
+  const [takeoverBusy, setTakeoverBusy] = useState(false)
+  const canvasRef = useRef<HTMLDivElement | null>(null)
   const [occluded, setOccluded] = useState(false)
   const [mountErr, setMountErr] = useState('')
   const [probeState, setProbeState] = useState<'idle' | 'checking' | 'ok' | 'unreachable'>('idle')
@@ -198,27 +217,61 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
   }, [activeUrl, reloadNonce, canEmbedNative, isNested, isSelfUrl, isExternalWebOnly])
 
   useEffect(() => {
+    const initialLive = getLatestLiveBrowserState()
+    if (initialLive?.url) {
+      setUrlInput(initialLive.url)
+      setActiveUrl(initialLive.url)
+    }
     const onVerify = (ev: Event) => {
       const detail = (ev as CustomEvent<ControlledBrowserResult>).detail
-      if (detail) setAgentVerify(detail)
+      if (detail && !getLatestLiveBrowserState()) setAgentVerify(detail)
+    }
+    const onLiveStep = (ev: Event) => {
+      const detail = (ev as CustomEvent<LiveBrowserStepState>).detail
+      if (detail) {
+        setLiveStep(detail)
+        setAgentVerify(null)
+        setReplayStep(null)
+        if (detail.url) {
+          setUrlInput(detail.url)
+          setActiveUrl(detail.url)
+        }
+      }
+    }
+    const onBrowserOpen = (ev: Event) => {
+      const openUrl = (ev as CustomEvent<{ url?: string }>).detail?.url
+      if (openUrl) {
+        setUrlInput(openUrl)
+        setActiveUrl(openUrl)
+      }
     }
     const onOcclude = (ev: Event) => {
       const hidden = Boolean((ev as CustomEvent<{ hidden?: boolean }>).detail?.hidden)
       setOccluded(hidden)
     }
     window.addEventListener('starark:browser-verify', onVerify)
+    window.addEventListener('starark:browser-live-step', onLiveStep)
+    window.addEventListener('starark:browser-open', onBrowserOpen)
     window.addEventListener('starark:browser-occlude', onOcclude)
     return () => {
       window.removeEventListener('starark:browser-verify', onVerify)
+      window.removeEventListener('starark:browser-live-step', onLiveStep)
+      window.removeEventListener('starark:browser-open', onBrowserOpen)
       window.removeEventListener('starark:browser-occlude', onOcclude)
     }
   }, [])
 
-  // Occlude native Tauri child WebView whenever Omnibar dropdown is open
+  // Occlude native Tauri child WebView whenever Omnibar dropdown or live Agent overlay is open
   useEffect(() => {
     setBrowserOccluded('browser-omnibar', dropdownOpen)
     return () => setBrowserOccluded('browser-omnibar', false)
   }, [dropdownOpen])
+
+  useEffect(() => {
+    const hasLiveOverlay = Boolean(liveStep) && !canEmbedNative
+    setBrowserOccluded('browser-live-overlay', hasLiveOverlay)
+    return () => setBrowserOccluded('browser-live-overlay', false)
+  }, [Boolean(liveStep), canEmbedNative])
 
   // Close Omnibar dropdown on outside click or Escape & track portal rect
   useEffect(() => {
@@ -276,16 +329,16 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
   // Sync native Tauri embedded Chromium WebView bounds & URL directly inside BrowserTab
   useEffect(() => {
     if (!isTauriEnv) return
-    let resizeTimer: number | null = null
+    let rafId: number | null = null
 
     const syncBounds = (navUrl?: string) => {
       const el = hostRef.current
       if (!el || !canEmbedNative || occluded) {
         void syncEmbeddedBrowser({ x: 0, y: 0, width: 200, height: 200, visible: false })
-        return
+        return false
       }
       const rect = el.getBoundingClientRect()
-      if (rect.width < 40 || rect.height < 40) return
+      if (rect.width < 40 || rect.height < 40) return false
       void syncEmbeddedBrowser({
         url: navUrl,
         x: Math.round(rect.left),
@@ -297,28 +350,49 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
         if (!res.ok) setMountErr(res.message)
         else setMountErr('')
       })
+      return true
     }
 
     const scheduleResizeSync = () => {
-      if (resizeTimer !== null) window.clearTimeout(resizeTimer)
-      resizeTimer = window.setTimeout(() => syncBounds(), 60)
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        syncBounds()
+      })
     }
 
     const shouldNav = lastNavUrlRef.current !== activeUrl
-    if (shouldNav) lastNavUrlRef.current = activeUrl
-    syncBounds(shouldNav ? activeUrl : undefined)
+    const synced = syncBounds(shouldNav ? activeUrl : undefined)
+    if (synced && shouldNav) lastNavUrlRef.current = activeUrl
 
     const ro = new ResizeObserver(scheduleResizeSync)
     if (hostRef.current) ro.observe(hostRef.current)
     window.addEventListener('resize', scheduleResizeSync)
 
     return () => {
-      if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
       ro.disconnect()
       window.removeEventListener('resize', scheduleResizeSync)
       void syncEmbeddedBrowser({ x: 0, y: 0, width: 200, height: 200, visible: false })
     }
   }, [isTauriEnv, canEmbedNative, occluded, activeUrl, viewport])
+
+  useEffect(() => {
+    if (!isTauriEnv || !canEmbedNative || occluded) return
+    const timer = window.setInterval(() => {
+      void getEmbeddedBrowserUrl().then((actualUrl) => {
+        if (!actualUrl || actualUrl === 'about:blank') return
+        if (actualUrl !== lastNavUrlRef.current) {
+          lastNavUrlRef.current = actualUrl
+          setActiveUrl(actualUrl)
+          if (document.activeElement !== inputRef.current) {
+            setUrlInput(actualUrl)
+          }
+        }
+      })
+    }, 700)
+    return () => window.clearInterval(timer)
+  }, [isTauriEnv, canEmbedNative, occluded])
 
   const recordVisit = (url: string, title?: string) => {
     setHistory((prev) => {
@@ -445,7 +519,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
 
   return (
     <div className="flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col bg-slate-50">
-      <div className="shrink-0 px-2.5 py-2 bg-white border-b border-slate-100 flex items-center gap-1 relative z-30">
+      <div className="shrink-0 px-3 py-2 bg-white border-b border-slate-100 flex items-center gap-1 relative z-30">
         {canEmbedNative && (
           <>
             <Tooltip content="后退" side="top">
@@ -546,6 +620,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                   left: Math.min(dropdownRect.left, Math.max(8, window.innerWidth - dropdownRect.width - 8)),
                   width: dropdownRect.width,
                 }}
+                role="listbox"
                 className="z-[9999] rounded-2xl border border-slate-200/90 bg-white shadow-2xl py-1.5 max-h-80 overflow-y-auto fade-up"
               >
                 {omnibarItems.map((item, idx) => {
@@ -553,6 +628,8 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                   return (
                     <div
                       key={item.id}
+                      role="option"
+                      aria-selected={active}
                       onMouseEnter={() => setSelectedIdx(idx)}
                       className={`group flex items-center justify-between gap-2 px-3 py-1.5 mx-1 rounded-xl text-[12px] cursor-pointer transition ${
                         active ? 'bg-slate-100 text-slate-900' : 'text-slate-700 hover:bg-slate-50'
@@ -577,8 +654,12 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                         ) : (
                           <History size={13} className="text-slate-400 shrink-0" />
                         )}
-                        <span className="truncate font-medium text-slate-800">{item.title}</span>
-                        <span className="text-slate-400 truncate text-[11px] font-mono">— {item.subtitle}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium text-slate-800">{item.title}</div>
+                          {item.subtitle && (
+                            <div className="truncate text-[10.5px] text-slate-400 font-mono">{item.subtitle}</div>
+                          )}
+                        </div>
                       </button>
                       {item.kind === 'history' && (
                         <button
@@ -615,22 +696,22 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
             <RefreshCw size={12} />
           </button>
         </Tooltip>
-        {!isExternalWebOnly && (
-          <Tooltip content={viewport === 'desktop' ? '切换为移动端视口 (390px)' : '切换为桌面端视口'} side="top">
-            <button
-              type="button"
-              onClick={() => setViewport((v) => (v === 'desktop' ? 'mobile' : 'desktop'))}
-              aria-label="切换预览视口"
-              className={`h-7 w-7 rounded-lg border grid place-items-center shrink-0 ${
-                viewport === 'mobile'
-                  ? 'border-blue-300 bg-blue-50 text-blue-700'
-                  : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              {viewport === 'mobile' ? <Smartphone size={12} /> : <Monitor size={12} />}
-            </button>
-          </Tooltip>
-        )}
+        <Tooltip content={viewport === 'desktop' ? '当前：桌面端视口（点击切换手机端 390px）' : '当前：手机端视口 390px（点击切回桌面端）'} side="top">
+          <button
+            type="button"
+            onClick={() => setViewport((v) => (v === 'desktop' ? 'mobile' : 'desktop'))}
+            aria-label="切换预览视口"
+            aria-pressed={viewport === 'mobile'}
+            title={viewport === 'desktop' ? '桌面端视口' : '手机端视口 (390px)'}
+            className={`h-7 w-7 rounded-lg border grid place-items-center shrink-0 ${
+              viewport === 'mobile'
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            {viewport === 'mobile' ? <Smartphone size={12} /> : <Monitor size={12} />}
+          </button>
+        </Tooltip>
         <Tooltip content="在外部浏览器窗口打开" side="top">
           <button
             type="button"
@@ -644,28 +725,309 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
       </div>
 
       <div className="flex-1 min-h-0 overflow-hidden p-2 flex flex-col items-center gap-2">
-        {agentVerify && (
-          <div className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] space-y-1.5 shrink-0">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-800 truncate">
-                <CheckCircle2 size={12} className={agentVerify.consoleErrors.length > 0 ? 'text-rose-500' : 'text-emerald-600'} />
-                <span className="truncate">Agent 实证快照 · {agentVerify.url}</span>
-              </div>
-              <span className="font-mono text-[10px] text-slate-500 shrink-0">
-                Errors={agentVerify.consoleErrors.length} · Failed={agentVerify.failedRequests.length}
+        {liveStep && canEmbedNative && (
+          <div className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2 shrink-0 shadow-xs">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {liveStep.active ? (
+                <RefreshCw size={12} className="text-[#4268E8] animate-spin shrink-0" />
+              ) : (
+                <CheckCircle2
+                  size={12}
+                  className={
+                    liveStep.status === 'error' || liveStep.consoleErrors.length > 0
+                      ? 'text-rose-500 shrink-0'
+                      : 'text-emerald-600 shrink-0'
+                  }
+                />
+              )}
+              <span className="font-semibold text-slate-800 shrink-0">
+                {liveStep.active
+                  ? `Agent 操控中 ${liveStep.stepIndex}/${liveStep.totalSteps}`
+                  : `Agent 操作完成 ${liveStep.stepIndex}/${liveStep.totalSteps}`}
+              </span>
+              <span className="text-slate-500 truncate" title={liveStep.stepLabel}>
+                · {liveStep.stepLabel}
               </span>
             </div>
-            {agentVerify.screenshotDataUrl && (
-              <img
-                src={agentVerify.screenshotDataUrl}
-                alt="Agent 浏览器实证截图"
-                className="w-full max-h-40 object-cover object-top rounded border border-slate-200"
-              />
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="font-mono text-[10px] text-slate-400">
+                Errors={liveStep.consoleErrors.length} · Failed={liveStep.failedRequests.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => { setLiveStep(null); setReplayStep(null); setAgentVerify(null) }}
+                aria-label="隐藏状态栏"
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X size={12} />
+              </button>
+            </div>
           </div>
         )}
 
-        {isNested || isSelfUrl ? (
+        {liveStep && !canEmbedNative ? (
+          (() => {
+            const vpW = liveStep.viewportWidth || 1280
+            const vpH = liveStep.viewportHeight || 800
+            const displayShot = replayStep?.screenshotDataUrl ?? liveStep.screenshotDataUrl
+            const displayCursor = replayStep ? replayStep.cursor : liveStep.cursor
+            const displayRect = replayStep ? replayStep.highlightRect : liveStep.highlightRect
+            const canTakeover = !liveStep.active && !replayStep && Boolean(displayShot)
+
+            const runManualAction = async (
+              payload: Parameters<typeof liveBrowserAction>[0],
+              label: string,
+            ) => {
+              if (takeoverBusy) return
+              setTakeoverBusy(true)
+              try {
+                const res = await liveBrowserAction({ sessionId: 'agent-live', ...payload })
+                if (res.ok) {
+                  emitLiveBrowserState({
+                    ...liveStep,
+                    active: false,
+                    url: res.url || liveStep.url,
+                    title: res.title || liveStep.title,
+                    stepLabel: label,
+                    status: res.consoleErrors?.length ? 'error' : 'ok',
+                    screenshotDataUrl: res.screenshotDataUrl || liveStep.screenshotDataUrl,
+                    consoleErrors: res.consoleErrors ?? liveStep.consoleErrors,
+                    failedRequests: res.failedRequests ?? liveStep.failedRequests,
+                    cursor: res.cursor ?? liveStep.cursor,
+                    highlightRect: res.highlightRect,
+                    viewportWidth: res.viewportWidth ?? vpW,
+                    viewportHeight: res.viewportHeight ?? vpH,
+                    message: undefined,
+                  })
+                } else {
+                  emitLiveBrowserState({ ...liveStep, status: 'error', message: res.message || `${label}失败` })
+                }
+              } finally {
+                setTakeoverBusy(false)
+              }
+            }
+
+            return (
+              <div className="w-full h-full rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] flex flex-col gap-2 shadow-sm">
+                <div className="flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 font-semibold text-slate-800 truncate">
+                    {liveStep.active || takeoverBusy ? (
+                      <RefreshCw size={12} className="text-[#4268E8] animate-spin shrink-0" />
+                    ) : (
+                      <CheckCircle2
+                        size={12}
+                        className={
+                          liveStep.status === 'error' || liveStep.consoleErrors.length > 0
+                            ? 'text-rose-500 shrink-0'
+                            : 'text-emerald-600 shrink-0'
+                        }
+                      />
+                    )}
+                    <span className="truncate">
+                      {replayStep
+                        ? `历史回放 · 步骤 ${replayStep.stepIndex}`
+                        : liveStep.active
+                          ? `Agent 实时操控中 · ${liveStep.stepIndex}/${liveStep.totalSteps}`
+                          : `Agent 浏览器操作完成 · ${liveStep.stepIndex}/${liveStep.totalSteps}`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[10px] text-slate-500">
+                      Errors={liveStep.consoleErrors.length} · Failed={liveStep.failedRequests.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => { setLiveStep(null); setReplayStep(null); setAgentVerify(null) }}
+                      title="切回常规浏览视图"
+                      aria-label="切回常规浏览视图"
+                      className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-600 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center gap-1"
+                    >
+                      <span>切回浏览</span>
+                      <X size={11} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 bg-slate-50 rounded px-2 py-1 border border-slate-100 shrink-0">
+                  <span className="truncate" title={replayStep ? replayStep.label : liveStep.stepLabel}>
+                    {replayStep ? replayStep.label : liveStep.stepLabel}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {replayStep && (
+                      <button
+                        type="button"
+                        onClick={() => setReplayStep(null)}
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-[#4268E8] text-white hover:bg-[#3557D0]"
+                      >
+                        回到最新
+                      </button>
+                    )}
+                    {(replayStep?.title || liveStep.title) && (
+                      <span className="text-[10px] text-slate-400 truncate max-w-[120px]">
+                        {replayStep?.title || liveStep.title}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {liveStep.message && !replayStep && (
+                  <div className="text-[11px] text-rose-600 bg-rose-50 border border-rose-100 rounded px-2 py-1 break-words shrink-0">
+                    {liveStep.message}
+                  </div>
+                )}
+
+                <div className="flex-1 min-h-0 flex items-center justify-center rounded border border-slate-200 bg-slate-100/70 overflow-hidden p-1">
+                  {displayShot ? (
+                    <div
+                      ref={canvasRef}
+                      onClick={(e) => {
+                        if (!canTakeover || !canvasRef.current) return
+                        const r = canvasRef.current.getBoundingClientRect()
+                        const x = Math.round(((e.clientX - r.left) / r.width) * vpW)
+                        const y = Math.round(((e.clientY - r.top) / r.height) * vpH)
+                        void runManualAction({ action: 'click', x, y }, `人工接管点击 (${x}, ${y})`)
+                      }}
+                      onWheel={(e) => {
+                        if (!canTakeover) return
+                        e.preventDefault()
+                        void runManualAction({ action: 'scroll', deltaY: e.deltaY }, e.deltaY > 0 ? '人工向下滚动' : '人工向上滚动')
+                      }}
+                      title={canTakeover ? '点击画面可直接人工接管操作，滚轮可滚动页面' : undefined}
+                      className={`relative w-full max-h-full aspect-[16/10] rounded bg-white shadow-sm overflow-hidden select-none ${
+                        canTakeover ? 'cursor-crosshair' : ''
+                      }`}
+                    >
+                      <img
+                        src={displayShot}
+                        alt="Agent 实时浏览器画面"
+                        draggable={false}
+                        className="w-full h-full object-fill block pointer-events-none"
+                      />
+
+                      {liveStep.active && (
+                        <div className="pointer-events-none absolute top-2 right-2 z-20 px-2 py-0.5 rounded-full bg-slate-900/75 text-white text-[10px] inline-flex items-center gap-1 backdrop-blur-sm">
+                          <RefreshCw size={10} className="animate-spin" />
+                          <span>执行中…</span>
+                        </div>
+                      )}
+
+                      {displayRect && displayRect.width > 0 && displayRect.height > 0 && (
+                        <div
+                          className="pointer-events-none absolute border-2 border-[#4268E8] bg-[#4268E8]/10 rounded-sm transition-all duration-300"
+                          style={{
+                            left: `${(displayRect.left / vpW) * 100}%`,
+                            top: `${(displayRect.top / vpH) * 100}%`,
+                            width: `${(displayRect.width / vpW) * 100}%`,
+                            height: `${(displayRect.height / vpH) * 100}%`,
+                          }}
+                        />
+                      )}
+
+                      {displayCursor && (
+                        <div
+                          className="pointer-events-none absolute z-10 transition-all duration-300 ease-out"
+                          style={{
+                            left: `${Math.min(Math.max((displayCursor.x / vpW) * 100, 1), 98)}%`,
+                            top: `${Math.min(Math.max((displayCursor.y / vpH) * 100, 1), 98)}%`,
+                          }}
+                        >
+                          {displayCursor.action === 'click' && (
+                            <span className="absolute -left-2.5 -top-2.5 w-5 h-5 rounded-full border-2 border-[#4268E8] bg-[#4268E8]/25 animate-ping" />
+                          )}
+                          <i className="ri-cursor-fill text-[#4268E8] drop-shadow text-[16px] leading-none" aria-hidden="true" />
+                          <span className="ml-3 -mt-1 inline-block px-1.5 py-0.5 rounded bg-[#4268E8] text-white text-[9px] font-medium shadow">
+                            {liveStep.stepLabel.startsWith('人工') ? '人工' : 'Agent'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-2 text-slate-500">
+                      <RefreshCw size={18} className="animate-spin text-[#4268E8]" />
+                      <span>正在打开并等待页面渲染…</span>
+                    </div>
+                  )}
+                </div>
+
+                {canTakeover && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      if (!takeoverText.trim()) return
+                      const txt = takeoverText
+                      setTakeoverText('')
+                      void runManualAction({ action: 'type', text: txt, submit: true }, `人工输入 "${txt.slice(0, 20)}"`)
+                    }}
+                    className="flex items-center gap-1.5 shrink-0"
+                  >
+                    <input
+                      type="text"
+                      value={takeoverText}
+                      onChange={(e) => setTakeoverText(e.target.value)}
+                      placeholder="人工接管：点击上方页面后在此输入文本并回车…"
+                      className="flex-1 h-7 px-2 rounded border border-slate-200 bg-slate-50 text-[11px] text-slate-700 focus:outline-none focus:border-[#4268E8] focus:bg-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={takeoverBusy || !takeoverText.trim()}
+                      className="h-7 px-2.5 rounded bg-slate-800 text-white text-[11px] hover:bg-slate-700 disabled:opacity-40"
+                    >
+                      发送
+                    </button>
+                  </form>
+                )}
+
+                {liveStep.history && liveStep.history.length > 0 && (
+                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5 shrink-0">
+                    {liveStep.history.map((item) => {
+                      const selected = replayStep?.stepIndex === item.stepIndex && replayStep?.timestamp === item.timestamp
+                      return (
+                        <button
+                          key={`${item.stepIndex}-${item.timestamp}`}
+                          type="button"
+                          title={item.label}
+                          onClick={() => setReplayStep(selected ? null : item)}
+                          className={`px-2 py-0.5 rounded border text-[10px] whitespace-nowrap transition ${
+                            selected
+                              ? 'border-[#4268E8] bg-[#4268E8] text-white'
+                              : item.status === 'error'
+                                ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {item.stepIndex}. {item.label.slice(0, 18)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })()
+        ) : (
+          <>
+            {agentVerify && (
+              <div className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] space-y-1.5 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-slate-800 truncate">
+                    <CheckCircle2 size={12} className={agentVerify.consoleErrors.length > 0 ? 'text-rose-500' : 'text-emerald-600'} />
+                    <span className="truncate">Agent 实证快照 · {agentVerify.url}</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                    Errors={agentVerify.consoleErrors.length} · Failed={agentVerify.failedRequests.length}
+                  </span>
+                </div>
+                {agentVerify.screenshotDataUrl && (
+                  <img
+                    src={agentVerify.screenshotDataUrl}
+                    alt="Agent 浏览器实证截图"
+                    className="w-full max-h-40 object-cover object-top rounded border border-slate-200"
+                  />
+                )}
+              </div>
+            )}
+
+            {isNested || isSelfUrl ? (
           <div className="w-full h-full bg-white border border-slate-200 rounded-lg p-6 flex flex-col items-center justify-center text-center gap-3">
             <AlertTriangle size={22} className="text-amber-500" />
             <div className="text-xs font-semibold text-slate-800">
@@ -777,6 +1139,8 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
               sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
             />
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

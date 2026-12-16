@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Command, Search } from 'lucide-react'
+import { isMacPlatform } from '../../utils/shortcuts'
 
 export function SelectMenu({
   value,
@@ -144,10 +145,17 @@ export function CheckBox({ checked, onChange }: { checked: boolean; onChange: (v
 }
 
 export function KbdK({ className = '' }: { className?: string }) {
+  const isMac = isMacPlatform()
   return (
     <kbd className={`inline-flex items-center gap-0.5 text-[10px] text-slate-500 bg-white border border-slate-200 rounded px-1.5 py-0.5 font-sans leading-none shrink-0 ${className}`}>
-      <Command size={10} strokeWidth={2.2} />
-      <span>K</span>
+      {isMac ? (
+        <>
+          <Command size={10} strokeWidth={2.2} />
+          <span>K</span>
+        </>
+      ) : (
+        <span>Ctrl+K</span>
+      )}
     </kbd>
   )
 }

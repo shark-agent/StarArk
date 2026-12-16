@@ -380,6 +380,28 @@ export async function fetchUrlContent(url: string): Promise<WebFetchResult> {
   return (await res.json()) as WebFetchResult
 }
 
+export interface WebSearchResultItem {
+  title: string
+  url: string
+  snippet: string
+}
+
+export interface WebSearchResult {
+  ok: boolean
+  engine: string
+  results: WebSearchResultItem[]
+  message?: string
+}
+
+export async function searchWebContent(query: string, limit = 6): Promise<WebSearchResult> {
+  const res = await fetch('/api/web-search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, limit }),
+  })
+  return (await res.json()) as WebSearchResult
+}
+
 export interface WorktreeVerifyResult {
   ok: boolean
   isolated: boolean
@@ -641,6 +663,32 @@ export async function controlEmbeddedBrowser(action: 'back' | 'forward' | 'reloa
   }
 }
 
+export async function execEmbeddedBrowserStep(payload: {
+  action: string
+  url?: string
+  selector?: string
+  text?: string
+  value?: string
+  key?: string
+  deltaY?: number
+}): Promise<GitActionResult> {
+  if (!isTauri()) return { ok: false, message: '仅桌面端支持内嵌原生 WebView' }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await invoke<GitActionResult>('exec_embedded_browser_step', {
+      action: payload.action,
+      url: payload.url,
+      selector: payload.selector,
+      text: payload.text,
+      value: payload.value,
+      key: payload.key,
+      deltaY: payload.deltaY,
+    })
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 export async function openNativeBrowserWindow(url: string): Promise<GitActionResult> {
   if (isTauri()) {
     const { invoke } = await import('@tauri-apps/api/core')
@@ -650,22 +698,130 @@ export async function openNativeBrowserWindow(url: string): Promise<GitActionRes
   return { ok: true, message: '已在新标签页打开' }
 }
 
+export interface BrowserRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+export interface BrowserCursor {
+  x: number
+  y: number
+  action: string
+}
+
+export interface InteractiveElementItem {
+  index: number
+  tag: string
+  text: string
+  selector: string
+  href?: string
+  type?: string
+}
+
+export interface LiveStepHistoryItem {
+  stepIndex: number
+  label: string
+  url: string
+  title: string
+  status: 'running' | 'ok' | 'error'
+  screenshotDataUrl: string
+  cursor?: BrowserCursor
+  highlightRect?: BrowserRect
+  timestamp: number
+}
+
+export interface LiveBrowserStepState {
+  active: boolean
+  url: string
+  title: string
+  stepIndex: number
+  totalSteps: number
+  stepLabel: string
+  status: 'running' | 'ok' | 'error'
+  screenshotDataUrl: string
+  consoleErrors: string[]
+  failedRequests: string[]
+  cursor?: BrowserCursor
+  highlightRect?: BrowserRect
+  viewportWidth?: number
+  viewportHeight?: number
+  history?: LiveStepHistoryItem[]
+  message?: string
+}
+
+let latestLiveBrowserState: LiveBrowserStepState | null = null
+let latestBrowserOpenUrl = ''
+
+export function getLatestLiveBrowserState(): LiveBrowserStepState | null {
+  return latestLiveBrowserState
+}
+
+export function getLatestBrowserOpenUrl(): string {
+  return latestBrowserOpenUrl
+}
+
+export function emitLiveBrowserState(state: LiveBrowserStepState) {
+  latestLiveBrowserState = state
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('starark:browser-live-step', { detail: state }))
+  }
+}
+
+export function emitBrowserAutoOpen(url: string) {
+  if (url) latestBrowserOpenUrl = url
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('starark:browser-open', { detail: { url } }))
+  }
+}
+
+export async function getEmbeddedBrowserUrl(): Promise<string> {
+  if (!isTauri()) return ''
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await invoke<string>('get_embedded_browser_url')
+  } catch {
+    return ''
+  }
+}
+
+export interface LiveBrowserActionResult {
+  ok: boolean
+  url: string
+  title: string
+  textPreview?: string
+  consoleErrors?: string[]
+  failedRequests?: string[]
+  screenshotDataUrl: string
+  cursor?: BrowserCursor
+  highlightRect?: BrowserRect
+  viewportWidth?: number
+  viewportHeight?: number
+  interactiveElements?: InteractiveElementItem[]
+  message?: string
+}
+
 export async function liveBrowserAction(payload: {
   sessionId?: string
-  action: 'open' | 'click' | 'scroll' | 'type' | 'back' | 'refresh' | 'close'
+  action: 'open' | 'click' | 'hover' | 'scroll' | 'type' | 'select' | 'press_key' | 'wait' | 'back' | 'refresh' | 'close'
   url?: string
   x?: number
   y?: number
   deltaY?: number
   text?: string
+  selector?: string
+  value?: string
+  key?: string
+  ms?: number
   submit?: boolean
-}): Promise<{ ok: boolean; url: string; title: string; screenshotDataUrl: string; message?: string }> {
+}): Promise<LiveBrowserActionResult> {
   const res = await fetch('/api/browser/live', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  return (await res.json()) as { ok: boolean; url: string; title: string; screenshotDataUrl: string; message?: string }
+  return (await res.json()) as LiveBrowserActionResult
 }
 
 export async function runControlledBrowserSession(payload: {
@@ -861,4 +1017,20 @@ export async function setupLocalGit(
     body: JSON.stringify({ path, branch, userName, userEmail, createInitialCommit }),
   })
   return (await res.json()) as GitActionResult
+}
+
+export async function readClipboardText(): Promise<string> {
+  if (isTauri()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core')
+      return await invoke<string>('read_clipboard_text')
+    } catch {
+      return ''
+    }
+  }
+  try {
+    return (await navigator.clipboard?.readText?.()) ?? ''
+  } catch {
+    return ''
+  }
 }

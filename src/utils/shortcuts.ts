@@ -41,17 +41,22 @@ export function getShortcutBinding(custom: Record<string, string> | undefined, i
   return custom?.[id] || DEFAULT_SHORTCUTS[id]
 }
 
+export function isMacPlatform(): boolean {
+  return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent)
+}
+
 export function formatShortcutLabel(binding: string): string {
-  const isMac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent)
+  const isMac = isMacPlatform()
   return binding
     .split('+')
     .map((part) => {
       if (part === 'Mod') return isMac ? '⌘' : 'Ctrl'
-      if (part === 'Shift') return 'Shift'
+      if (part === 'Shift') return isMac ? '⇧' : 'Shift'
       if (part === 'Alt') return isMac ? '⌥' : 'Alt'
+      if (part === 'Enter') return isMac ? '↵' : 'Enter'
       return part
     })
-    .join('+')
+    .join(isMac ? '' : '+')
 }
 
 export function recordShortcutFromEvent(e: KeyboardEvent): string | null {

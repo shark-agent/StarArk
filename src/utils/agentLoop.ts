@@ -18,20 +18,26 @@ import type {
 import {
   applyFilePatches,
   createOrBindRemoteRepo,
+  emitBrowserAutoOpen,
+  emitLiveBrowserState,
+  execEmbeddedBrowserStep,
   fetchUrlContent,
   generateSshKey,
   inspectBrowserPage,
   inspectGitSshAndGh,
   inspectRepoGit,
+  liveBrowserAction,
   prepareTaskWorktree,
   providerKind,
   readRepoFiles,
-  runControlledBrowserSession,
   runRepoCommand,
   runRepoCommandStream,
   sandboxWorktreeVerify,
   scanProjectFiles,
   searchProjectText,
+  searchWebContent,
+  type ControlledBrowserResult,
+  type LiveStepHistoryItem,
 } from './desktopApi'
 import { computeLineDiff } from './diff'
 import { classifyUserIntent, type IntentMode } from './intentClassifier'
@@ -190,6 +196,7 @@ export interface AgentLoopParams {
     traces: ToolTraceItem[]
     command: string
     approved: boolean
+    pendingAction?: Record<string, unknown>
   }
   resumeAlign?: {
     convMessages: { role: 'user' | 'assistant'; content: string }[]
@@ -394,8 +401,9 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         ]
       : intentMode === 'readonly'
         ? [
-            '[当前处于：代码库只读分析模式]',
-            '- 允许使用 list_files / search_text / read_files / git_status / git_diff / list_skills 检索当前项目，但严格禁止调用 edit_file / create_file / ssh_keygen / remote_repo_create 修改文件。',
+            '[当前处于：只读分析与受控浏览器模式]',
+            '- 允许使用 list_files / search_text / read_files / git_status / git_diff / list_skills / web_search / fetch_url / browser_inspect / browser_interact，但严格禁止调用 edit_file / create_file / ssh_keygen / remote_repo_create 修改文件。',
+            '- 当用户明确要求“打开/访问/操作某个网页或搜索信息”时，必须实际调用 browser_inspect / browser_interact / web_search 执行，严禁只回复一个 Markdown 链接敷衍了事。',
             '- 【重要】如果用户明确要求修改代码或创建文件，严禁自行编造不存在的界面模式名称；请直接调用 {"action":"escalate_to_coding","reason":"简要说明需要修改代码"} 自动转入工程执行模式。',
           ]
         : []
@@ -425,12 +433,13 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     '9. {"action":"git_status","reason":"查看当前仓库分支与工作区变更文件状态"}',
     '10. {"action":"git_diff","reason":"查看当前工作区未提交的代码 Diff"}',
     '11. {"action":"list_skills","reason":"查看工作区已沉淀的自动化技能与规则"}',
-    '12. {"action":"browser_inspect","url":"http://localhost:3000/","reason":"打开受控无头浏览器检查页面渲染DOM、Console报错、网络失败与截图"}',
-    '13. {"action":"browser_interact","url":"http://localhost:3000/","steps":[{"type":"click","selector":"button"},{"type":"type","selector":"input","text":"test"}],"reason":"在受控无头浏览器中执行点击/输入交互并验证结果（外网域需用户确认）"}',
+    '12. {"action":"browser_inspect","url":"http://localhost:3000/","reason":"打开受控浏览器检查页面渲染DOM、可交互元素清单、Console报错、网络失败与实时画面"}',
+    '13. {"action":"browser_interact","url":"http://localhost:3000/","steps":[{"type":"click","selector":"button"},{"type":"type","selector":"input","text":"test"},{"type":"hover","selector":".menu"},{"type":"select","selector":"select","value":"opt1"},{"type":"press_key","key":"Enter"},{"type":"scroll","deltaY":300},{"type":"wait","ms":500}],"reason":"在受控浏览器中执行点击/输入/悬停/选择/按键/滚动等交互并实时验证结果（外网域需用户确认）"}',
     '14. {"action":"ssh_inspect","reason":"检测本机 ~/.ssh 公钥与 gh CLI 登录状态"}',
     '14. {"action":"ssh_keygen","email":"your@email.com","reason":"为用户生成 ed25519 SSH 密钥对（不覆盖已有密钥）"}',
     '15. {"action":"remote_repo_create","repoName":"my-repo","visibility":"private","remoteUrl":"可选，留空则用 gh 创建","reason":"创建远端仓库、绑定 origin 并推送"}',
     '16. {"action":"final","summary":"用清晰自然的中文（支持简洁 Markdown）向开发者汇报你的分析结论、修改内容与实证数据"}',
+    '17. {"action":"web_search","query":"搜索关键词","reason":"直接检索网页资讯、文档与报错方案（查资料优先用此工具，不要用浏览器搜搜索引擎以免触发验证码）"}',
     '',
     '工作准则：',
     '- 每次回复只输出一个 JSON 对象；' +
@@ -440,6 +449,291 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     '- 修改已有文件前，必须先通过 read_files 确认过精确原文；search 必须逐字匹配（含缩进）。',
     evidenceRule,
   ].join('\n')
+
+  const executeBrowserToolAction = async (
+    actionName: 'browser_inspect' | 'browser_interact',
+    act: Record<string, unknown>,
+  ): Promise<string> => {
+    const tBrowser = Date.now()
+    const targetUrl = String(act.url ?? '').trim()
+    type BrowserStep = {
+      type: 'click' | 'hover' | 'type' | 'select' | 'press_key' | 'wait' | 'scroll'
+      selector?: string
+      text?: string
+      value?: string
+      key?: string
+      ms?: number
+      deltaY?: number
+    }
+    const steps: BrowserStep[] =
+      actionName === 'browser_interact' && Array.isArray(act.steps) ? (act.steps as BrowserStep[]) : []
+
+    pushTrace({
+      id: tid(),
+      tool: 'fetch_url',
+      label: actionName === 'browser_interact' ? '受控浏览器交互验证' : '受控浏览器渲染检查',
+      detail: targetUrl || 'url',
+      status: 'running',
+    })
+
+    emitBrowserAutoOpen(targetUrl)
+    const isTauriEnv = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+    const mirrorEmbedded = async (payload: Parameters<typeof execEmbeddedBrowserStep>[0]) => {
+      if (!isTauriEnv) return
+      const res = await execEmbeddedBrowserStep(payload)
+      if (!res.ok && res.message.includes('尚未挂载')) {
+        await new Promise((r) => setTimeout(r, 350))
+        await execEmbeddedBrowserStep(payload)
+      }
+    }
+    if (isTauriEnv) {
+      await new Promise((r) => setTimeout(r, 420))
+      void mirrorEmbedded({ action: 'open', url: targetUrl })
+    }
+    const totalSteps = 1 + steps.length
+    const history: LiveStepHistoryItem[] = []
+    emitLiveBrowserState({
+      active: true,
+      url: targetUrl,
+      title: '',
+      stepIndex: 0,
+      totalSteps,
+      stepLabel: `正在打开 ${targetUrl}`,
+      status: 'running',
+      screenshotDataUrl: '',
+      consoleErrors: [],
+      failedRequests: [],
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      history: [],
+    })
+
+    const sessionId = 'agent-live'
+    const openRes = await liveBrowserAction({ sessionId, action: 'open', url: targetUrl })
+    let cdpRes: ControlledBrowserResult
+    let stepError = ''
+    let latestInteractive = openRes.interactiveElements ?? []
+
+    if (!openRes.ok) {
+      emitLiveBrowserState({
+        active: false,
+        url: targetUrl,
+        title: '',
+        stepIndex: 0,
+        totalSteps,
+        stepLabel: `打开失败: ${openRes.message || '无法访问'}`,
+        status: 'error',
+        screenshotDataUrl: '',
+        consoleErrors: [],
+        failedRequests: [],
+        viewportWidth: 1280,
+        viewportHeight: 800,
+        history,
+        message: openRes.message,
+      })
+      cdpRes = {
+        ok: false,
+        url: targetUrl,
+        title: '',
+        textPreview: '',
+        consoleErrors: [],
+        failedRequests: [],
+        screenshotDataUrl: '',
+        message: openRes.message || '实时浏览器打开失败',
+      }
+    } else {
+      let lastRes = openRes
+      if (isTauriEnv) {
+        void mirrorEmbedded({ action: 'show_cursor' })
+      }
+      history.push({
+        stepIndex: 1,
+        label: `打开 ${targetUrl}`,
+        url: lastRes.url,
+        title: lastRes.title,
+        status: 'ok',
+        screenshotDataUrl: lastRes.screenshotDataUrl,
+        timestamp: Date.now(),
+      })
+      emitLiveBrowserState({
+        active: steps.length > 0,
+        url: lastRes.url,
+        title: lastRes.title,
+        stepIndex: 1,
+        totalSteps,
+        stepLabel: steps.length > 0 ? '页面已加载，准备执行交互' : '页面渲染检查完成',
+        status: steps.length > 0 ? 'running' : (lastRes.consoleErrors?.length ? 'error' : 'ok'),
+        screenshotDataUrl: lastRes.screenshotDataUrl,
+        consoleErrors: lastRes.consoleErrors ?? [],
+        failedRequests: lastRes.failedRequests ?? [],
+        viewportWidth: lastRes.viewportWidth ?? 1280,
+        viewportHeight: lastRes.viewportHeight ?? 800,
+        history: [...history],
+      })
+
+      for (let i = 0; i < steps.length; i++) {
+        const s = steps[i]
+        const stepLabel =
+          s.type === 'click'
+            ? `点击 ${s.selector || '元素'}`
+            : s.type === 'hover'
+              ? `悬停 ${s.selector || '元素'}`
+              : s.type === 'type'
+                ? `输入 "${String(s.text ?? '').slice(0, 24)}"${s.selector ? ` 到 ${s.selector}` : ''}`
+                : s.type === 'select'
+                  ? `选择 ${s.value || s.text || ''} (${s.selector || ''})`
+                  : s.type === 'press_key'
+                    ? `按键 ${s.key || s.text || 'Enter'}`
+                    : s.type === 'scroll'
+                      ? '滚动页面'
+                      : `等待 ${s.ms ?? 500}ms`
+        emitLiveBrowserState({
+          active: true,
+          url: lastRes.url,
+          title: lastRes.title,
+          stepIndex: i + 1,
+          totalSteps,
+          stepLabel,
+          status: 'running',
+          screenshotDataUrl: lastRes.screenshotDataUrl,
+          consoleErrors: lastRes.consoleErrors ?? [],
+          failedRequests: lastRes.failedRequests ?? [],
+          cursor: lastRes.cursor,
+          highlightRect: lastRes.highlightRect,
+          viewportWidth: lastRes.viewportWidth ?? 1280,
+          viewportHeight: lastRes.viewportHeight ?? 800,
+          history: [...history],
+        })
+        const stepRes = await liveBrowserAction({
+          sessionId,
+          action: s.type,
+          selector: s.selector,
+          text: s.text,
+          value: s.value,
+          key: s.key,
+          ms: s.ms,
+          deltaY: s.deltaY,
+        })
+        if (isTauriEnv) {
+          void mirrorEmbedded({
+            action: s.type,
+            selector: s.selector,
+            text: s.text,
+            value: s.value,
+            key: s.key,
+            deltaY: s.deltaY,
+          })
+        }
+        if (!stepRes.ok) {
+          stepError = stepRes.message || `${stepLabel} 失败`
+          history.push({
+            stepIndex: i + 2,
+            label: `${stepLabel} (失败)`,
+            url: lastRes.url,
+            title: lastRes.title,
+            status: 'error',
+            screenshotDataUrl: lastRes.screenshotDataUrl,
+            timestamp: Date.now(),
+          })
+          emitLiveBrowserState({
+            active: false,
+            url: lastRes.url,
+            title: lastRes.title,
+            stepIndex: i + 1,
+            totalSteps,
+            stepLabel: `${stepLabel} 失败`,
+            status: 'error',
+            screenshotDataUrl: lastRes.screenshotDataUrl,
+            consoleErrors: lastRes.consoleErrors ?? [],
+            failedRequests: lastRes.failedRequests ?? [],
+            viewportWidth: lastRes.viewportWidth ?? 1280,
+            viewportHeight: lastRes.viewportHeight ?? 800,
+            history: [...history],
+            message: stepError,
+          })
+          break
+        }
+        lastRes = stepRes
+        if (stepRes.interactiveElements?.length) latestInteractive = stepRes.interactiveElements
+        const isLast = i === steps.length - 1
+        history.push({
+          stepIndex: i + 2,
+          label: stepLabel,
+          url: lastRes.url,
+          title: lastRes.title,
+          status: 'ok',
+          screenshotDataUrl: lastRes.screenshotDataUrl,
+          cursor: lastRes.cursor,
+          highlightRect: lastRes.highlightRect,
+          timestamp: Date.now(),
+        })
+        emitLiveBrowserState({
+          active: !isLast,
+          url: lastRes.url,
+          title: lastRes.title,
+          stepIndex: i + 2,
+          totalSteps,
+          stepLabel: isLast ? '所有交互步骤执行完成' : `已完成: ${stepLabel}`,
+          status: isLast ? (lastRes.consoleErrors?.length ? 'error' : 'ok') : 'running',
+          screenshotDataUrl: lastRes.screenshotDataUrl,
+          consoleErrors: lastRes.consoleErrors ?? [],
+          failedRequests: lastRes.failedRequests ?? [],
+          cursor: lastRes.cursor,
+          highlightRect: lastRes.highlightRect,
+          viewportWidth: lastRes.viewportWidth ?? 1280,
+          viewportHeight: lastRes.viewportHeight ?? 800,
+          history: [...history],
+        })
+      }
+
+      cdpRes = {
+        ok: true,
+        url: lastRes.url,
+        title: lastRes.title,
+        textPreview: stepError
+          ? `[交互中断] ${stepError}\n当前页面摘要:\n${lastRes.textPreview ?? ''}`
+          : (lastRes.textPreview ?? ''),
+        consoleErrors: lastRes.consoleErrors ?? [],
+        failedRequests: lastRes.failedRequests ?? [],
+        screenshotDataUrl: lastRes.screenshotDataUrl,
+        message: stepError || undefined,
+      }
+    }
+
+    if (cdpRes.ok) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('starark:browser-verify', { detail: cdpRes }))
+      }
+      updateLastTrace({
+        status: stepError || cdpRes.consoleErrors.length > 0 ? 'error' : 'ok',
+        detail: stepError ? stepError : `ConsoleErrors=${cdpRes.consoleErrors.length} | Failed=${cdpRes.failedRequests.length}`,
+        durationMs: Date.now() - tBrowser,
+      })
+      const elementsBlock = latestInteractive.length
+        ? `\n可交互元素清单:\n${latestInteractive
+            .map((el) => `[${el.index}] <${el.tag}${el.type ? ` type="${el.type}"` : ''}> "${el.text}"${el.href ? ` (href="${el.href}")` : ''} -> ${el.selector}`)
+            .join('\n')}`
+        : ''
+      return [
+        `URL: ${cdpRes.url}`,
+        `Title: ${cdpRes.title || '(无)'}`,
+        `ConsoleErrors: ${cdpRes.consoleErrors.length}${cdpRes.consoleErrors.length ? ` (${cdpRes.consoleErrors.slice(0, 3).join(' | ')})` : ''}`,
+        `FailedRequests: ${cdpRes.failedRequests.length}`,
+        ...(stepError ? [`StepError: ${stepError}`] : []),
+        `渲染正文摘要:\n${cdpRes.textPreview}${elementsBlock}`,
+      ].join('\n')
+    }
+
+    const br = await inspectBrowserPage(targetUrl)
+    updateLastTrace({
+      status: br.ok ? 'ok' : 'error',
+      detail: br.ok ? `HTTP ${br.status} (fallback)` : '访问失败',
+      durationMs: Date.now() - tBrowser,
+    })
+    return br.ok
+      ? `HTTP ${br.status} | Title: ${br.title || '(无)'}\n(无头浏览器回退提示: ${cdpRes.message})\n正文摘要:\n${br.textPreview}`
+      : `检查失败: ${cdpRes.message || br.message || '无法访问'}`
+  }
 
   // Build multi-turn conversation messages or resume from checkpoint / pending command / alignment
   const conv: { role: 'user' | 'assistant'; content: string; images?: { mimeType?: string; dataUrl?: string }[] }[] = resumeCheckpoint
@@ -475,7 +769,26 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     onTraceUpdate([...traces])
     const cmd = resumeState.command
     const tCmd = Date.now()
-    if (resumeState.approved) {
+    const pendingAct = resumeState.pendingAction
+    const browserMatch = cmd.match(/^(browser_inspect|browser_interact)\s+(.+)$/i)
+    const isBrowserResume =
+      (pendingAct && (pendingAct.action === 'browser_inspect' || pendingAct.action === 'browser_interact')) ||
+      Boolean(browserMatch)
+
+    if (isBrowserResume) {
+      const bAction: 'browser_inspect' | 'browser_interact' =
+        pendingAct?.action === 'browser_interact' || browserMatch?.[1]?.toLowerCase() === 'browser_interact'
+          ? 'browser_interact'
+          : 'browser_inspect'
+      if (resumeState.approved) {
+        const actObj = pendingAct ?? { action: bAction, url: browserMatch?.[2]?.trim() ?? '' }
+        const out = await executeBrowserToolAction(bAction, actObj)
+        conv.push({ role: 'user', content: `[工具返回 ${bAction}]\n${out}` })
+      } else {
+        pushTrace({ id: tid(), tool: 'fetch_url', label: '浏览器访问被拒绝', detail: cmd, status: 'error' })
+        conv.push({ role: 'user', content: `[工具返回 ${bAction}]\n开发者拒绝访问外部网页 \`${cmd}\`。请改用其他安全方式或直接向用户说明下一步建议。` })
+      }
+    } else if (resumeState.approved) {
       pushTrace({ id: tid(), tool: 'run_command', label: '执行已授权命令', detail: cmd, status: 'running' })
       const cr = await runRepoCommand(execPath, cmd)
       const snippet = (cr.stderr || cr.stdout).trim().slice(0, 600)
@@ -943,6 +1256,22 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
           durationMs: Date.now() - tStart,
         })
       }
+    } else if (actionName === 'web_search') {
+      const query = String(act.query ?? '').trim()
+      const limit = Number(act.limit ?? 6)
+      pushTrace({ id: tid(), tool: 'fetch_url', label: '搜索网页资讯', detail: query, status: 'running' })
+      const sr = await searchWebContent(query, limit)
+      toolOutput = sr.ok
+        ? `搜索引擎: ${sr.engine}\n` +
+          sr.results
+            .map((r, idx) => `[${idx + 1}] ${r.title}\nURL: ${r.url}\n摘要: ${r.snippet || '(无摘要)'}`)
+            .join('\n\n')
+        : `搜索失败：${sr.message || '未获取到结果'}`
+      updateLastTrace({
+        status: sr.ok ? 'ok' : 'error',
+        detail: sr.ok ? `${sr.engine} 返回 ${sr.results.length} 条结果` : (sr.message || '搜索失败'),
+        durationMs: Date.now() - tStart,
+      })
     } else if (actionName === 'fetch_url') {
       const url = String(act.url ?? '').trim()
       pushTrace({ id: tid(), tool: 'fetch_url', label: '读取网页/文档', detail: url, status: 'running' })
@@ -1043,9 +1372,6 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     } else if (actionName === 'browser_inspect' || actionName === 'browser_interact') {
       const targetUrl = String(act.url ?? '').trim()
       const isLocalDev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(targetUrl)
-      const steps = actionName === 'browser_interact' && Array.isArray(act.steps)
-        ? (act.steps as { type: 'click' | 'type' | 'wait'; selector?: string; text?: string; ms?: number }[])
-        : []
       const descCmd = `browser_${actionName === 'browser_interact' ? 'interact' : 'inspect'} ${targetUrl}`
       if (!isLocalDev && settings.securityLevel !== 'L3' && !approvedCommands.includes(descCmd)) {
         const rebuilt = rebuildWorkspaceDiffs(editMap)
@@ -1058,6 +1384,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
             priorTurnsCount: priorTurns.length,
             skillId: skill?.id,
             traces: [...traces],
+            pendingAction: { ...act, action: actionName },
           },
           summary: '',
           traces,
@@ -1065,36 +1392,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
           autoApplied: autoAppliedThisTurn,
         }
       }
-      pushTrace({
-        id: tid(),
-        tool: 'fetch_url',
-        label: actionName === 'browser_interact' ? '受控浏览器交互验证' : '受控浏览器渲染检查',
-        detail: targetUrl || 'url',
-        status: 'running',
-      })
-      const cdpRes = await runControlledBrowserSession({ url: targetUrl, steps })
-      if (cdpRes.ok) {
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('starark:browser-verify', { detail: cdpRes }))
-        }
-        toolOutput = [
-          `Title: ${cdpRes.title || '(无)'}`,
-          `ConsoleErrors: ${cdpRes.consoleErrors.length}${cdpRes.consoleErrors.length ? ` (${cdpRes.consoleErrors.slice(0, 3).join(' | ')})` : ''}`,
-          `FailedRequests: ${cdpRes.failedRequests.length}`,
-          `渲染正文摘要:\n${cdpRes.textPreview}`,
-        ].join('\n')
-        updateLastTrace({
-          status: cdpRes.consoleErrors.length > 0 ? 'error' : 'ok',
-          detail: `ConsoleErrors=${cdpRes.consoleErrors.length} | Failed=${cdpRes.failedRequests.length}`,
-          durationMs: Date.now() - tStart,
-        })
-      } else {
-        const br = await inspectBrowserPage(targetUrl)
-        toolOutput = br.ok
-          ? `HTTP ${br.status} | Title: ${br.title || '(无)'}\n(无头浏览器回退提示: ${cdpRes.message})\n正文摘要:\n${br.textPreview}`
-          : `检查失败: ${cdpRes.message || br.message || '无法访问'}`
-        updateLastTrace({ status: br.ok ? 'ok' : 'error', detail: br.ok ? `HTTP ${br.status} (fallback)` : '访问失败', durationMs: Date.now() - tStart })
-      }
+      toolOutput = await executeBrowserToolAction(actionName, act)
     } else if (actionName === 'ssh_inspect') {
       pushTrace({ id: tid(), tool: 'read_files', label: '检测本机 SSH 与 gh 状态', detail: '~/.ssh & gh', status: 'running' })
       const sr = await inspectGitSshAndGh()
@@ -1157,7 +1455,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
       toolOutput = `${rr.message}${rr.remoteUrl ? `\norigin: ${rr.remoteUrl}` : ''}`
       updateLastTrace({ status: rr.ok ? 'ok' : 'error', detail: rr.ok ? '已绑定并推送' : '创建失败', durationMs: Date.now() - tStart })
     } else {
-      toolOutput = `未知 action "${actionName}"，请从 list_files / search_text / read_files / fetch_url / git_status / git_diff / list_skills / browser_inspect / ssh_inspect / ssh_keygen / remote_repo_create / edit_file / create_file / run_command / final 中选择。`
+      toolOutput = `未知 action "${actionName}"，请从 list_files / search_text / read_files / web_search / fetch_url / git_status / git_diff / list_skills / browser_inspect / browser_interact / ssh_inspect / ssh_keygen / remote_repo_create / edit_file / create_file / run_command / final 中选择。`
     }
 
     conv.push({ role: 'user', content: `[工具返回 ${actionName}]\n${toolOutput}` })

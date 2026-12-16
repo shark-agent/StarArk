@@ -29,6 +29,7 @@ import {
   Zap,
 } from 'lucide-react'
 import type { AgentThread, RepoItem, Skill, ViewMode } from '../types/agent'
+import { formatShortcutLabel } from '../utils/shortcuts'
 import { Tooltip } from './ui/Tooltip'
 
 interface Props {
@@ -321,16 +322,29 @@ export default function ThreadSidebar({
     const startX = e.clientX
     const asideEl = (e.currentTarget as HTMLElement).parentElement
     const startW = asideEl ? asideEl.getBoundingClientRect().width : sidebarWidth ?? 244
+    let latest = Math.round(startW)
+    let rafId: number | null = null
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'col-resize'
     const onMove = (mv: MouseEvent) => {
-      const next = Math.round(Math.min(400, Math.max(200, startW + (mv.clientX - startX))))
-      setSidebarWidth(next)
-      try {
-        localStorage.setItem('starark_sidebar_width', String(next))
-      } catch { /* ignore */ }
+      latest = Math.round(Math.min(400, Math.max(200, startW + (mv.clientX - startX))))
+      if (asideEl && rafId === null) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null
+          asideEl.style.width = `${latest}px`
+        })
+      }
     }
     const onUp = () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+      document.body.style.userSelect = ''
+      document.body.style.cursor = ''
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
+      setSidebarWidth(latest)
+      try {
+        localStorage.setItem('starark_sidebar_width', String(latest))
+      } catch { /* ignore */ }
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
@@ -361,8 +375,10 @@ export default function ThreadSidebar({
               localStorage.removeItem('starark_sidebar_width')
             } catch { /* ignore */ }
           }}
-          className="hidden md:block absolute inset-y-0 -right-1 w-2 cursor-col-resize z-30 hover:bg-blue-500/30 transition-colors"
-        />
+          className="hidden md:flex justify-start absolute inset-y-0 right-0 w-1.5 translate-x-full cursor-col-resize z-20 group"
+        >
+          <div className="w-[2px] h-full bg-transparent group-hover:bg-blue-500/60 transition-colors" />
+        </div>
       )}
       <div className="px-3 pt-3 pb-2 space-y-2">
         <div className="flex items-center gap-1.5">
@@ -403,7 +419,7 @@ export default function ThreadSidebar({
               <X size={12} />
             </button>
           ) : (
-            <span className="absolute right-2.5 text-[10px] text-slate-400 font-mono pointer-events-none">⌘F</span>
+            <span className="absolute right-2.5 text-[10px] text-slate-400 font-mono pointer-events-none">{formatShortcutLabel('Mod+F')}</span>
           )}
         </div>
 
@@ -575,9 +591,9 @@ export default function ThreadSidebar({
               className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-slate-900"
             >
               {skillsExpanded ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
-              <Zap size={12} className="text-amber-500 shrink-0" />
+              <Zap size={13} className="text-[#4268E8] shrink-0" />
               <span>技能模板</span>
-              <span className="ml-0.5 text-[10.5px] font-medium bg-slate-200/80 text-slate-600 rounded px-1.5">{skills.length}</span>
+              <span className="text-[11px] font-normal text-slate-400">({skills.length})</span>
             </button>
             {skillsExpanded && (
               <button onClick={() => { setSkillSearchOpen((v) => !v); setSq('') }} aria-label="搜索技能" className="text-slate-400 hover:text-slate-700 p-0.5">
@@ -624,33 +640,37 @@ export default function ThreadSidebar({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-slate-200/80 px-2.5 py-2 space-y-0.5 bg-white">
-        <button
-          type="button"
-          onClick={() => { onOpenOnboarding(); onCloseMobile?.() }}
-          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 transition text-left"
-        >
-          <FolderPlus size={14} className="text-slate-500 shrink-0" />
-          <span className="truncate">接入本地项目</span>
-        </button>
-        <div className="flex items-center gap-1">
+      <div className="h-11 shrink-0 border-t border-slate-200/80 px-2.5 flex items-center justify-between gap-1 bg-white">
+        <Tooltip content="模型与安全设置" side="top" shortcut={formatShortcutLabel('Mod+,')}>
           <button
             type="button"
             onClick={() => { onOpenSettings(); onCloseMobile?.() }}
-            className={`flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition text-left ${
-              view === 'settings' ? 'bg-[#EEF2FF] text-[#4268E8]' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+            className={`flex items-center gap-2 min-w-0 px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition text-left ${
+              view === 'settings' ? 'bg-[#EEF2FF] text-[#4268E8]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-100/80'
             }`}
           >
             <Settings size={14} className={view === 'settings' ? 'text-[#4268E8] shrink-0' : 'text-slate-500 shrink-0'} />
             <span className="truncate">设置中心</span>
           </button>
+        </Tooltip>
+        <div className="flex items-center gap-0.5 shrink-0">
+          <Tooltip content="接入本地项目" side="top">
+            <button
+              type="button"
+              onClick={() => { onOpenOnboarding(); onCloseMobile?.() }}
+              aria-label="接入本地项目"
+              className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 grid place-items-center transition"
+            >
+              <FolderPlus size={14} />
+            </button>
+          </Tooltip>
           {onOpenAbout && (
             <Tooltip content="关于 StarArk" side="top">
               <button
                 type="button"
                 onClick={() => { onOpenAbout(); onCloseMobile?.() }}
                 aria-label="关于 StarArk"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100/80 shrink-0 transition"
+                className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 grid place-items-center transition"
               >
                 <Info size={14} />
               </button>

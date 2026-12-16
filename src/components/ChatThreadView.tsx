@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BranchPopover } from './BranchPopover'
 import { Tooltip } from './ui/Tooltip'
+import { StarArkLogo } from './ui/StarArkLogo'
 import {
   AlertCircle,
   AlertTriangle,
@@ -55,6 +56,7 @@ import type { AgentThread, DiffFile, EvidenceRecord, ImageAttachment, ProviderEr
 import { enhancePromptWithTerminology, type TerminologyEnhancement } from '../utils/agentLoop'
 import { computeThreadContextStats, computeUsageCost, formatCost, formatTokenCount } from '../utils/contextManager'
 import { scanProjectFiles, setBrowserOccluded } from '../utils/desktopApi'
+import { formatShortcutLabel } from '../utils/shortcuts'
 import { copyTextToClipboard } from '../utils/threadShare'
 import WorkerProgressCard from './WorkerProgressCard'
 
@@ -136,25 +138,25 @@ const starters = [
     label: '定位并修复报错',
     prompt: '请先运行类型/构建检查或扫描关键代码，帮我找出当前项目的报错并修复。',
     icon: Bug,
-    badgeCls: 'bg-rose-50 text-rose-600 border-rose-200/70',
+    badgeCls: 'bg-rose-50 text-rose-600',
   },
   {
     label: '梳理项目结构',
     prompt: '扫描当前仓库文件结构，告诉我核心模块入口和主要数据流是怎么设计的。',
     icon: FolderTree,
-    badgeCls: 'bg-blue-50 text-blue-600 border-blue-200/70',
+    badgeCls: 'bg-blue-50 text-[#4268E8]',
   },
   {
     label: '开发一个新功能',
     prompt: '我想新增一个功能：',
     icon: Rocket,
-    badgeCls: 'bg-emerald-50 text-emerald-600 border-emerald-200/70',
+    badgeCls: 'bg-emerald-50 text-emerald-600',
   },
   {
     label: 'Code Review 改动',
     prompt: '请检查当前 git diff 或核心组件中是否存在空值边界、并发或性能隐患。',
     icon: GitPullRequest,
-    badgeCls: 'bg-amber-50 text-amber-600 border-amber-200/70',
+    badgeCls: 'bg-amber-50 text-amber-600',
   },
 ]
 
@@ -606,7 +608,7 @@ export default function ChatThreadView({
   const filteredSkills = enabledSkills.filter((s) => s.name.toLowerCase().includes(pickerQuery.toLowerCase()))
 
   return (
-    <main className="flex-1 min-w-0 flex flex-col bg-white">
+    <main className="flex-1 min-w-0 overflow-hidden flex flex-col bg-white">
       <div className="h-10 shrink-0 px-3 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 relative">
           <Tooltip content="点击管理对话（重命名 / 置顶 / 分享 / 归档 / 删除）" className="min-w-0 shrink">
@@ -721,7 +723,7 @@ export default function ChatThreadView({
               <Tooltip
                 content={`输入 ${thread.usageTotal.inputTokens} / 输出 ${thread.usageTotal.outputTokens}（${thread.usageTotal.calls} 次调用${thread.usageTotal.estimated ? '，含局部估算' : ''}）`}
               >
-                <span className="hidden md:inline-flex items-center gap-1 h-7 px-2 rounded-md border border-slate-200 bg-[#FBFBFC] text-[10.5px] font-mono text-slate-500 whitespace-nowrap shrink-0">
+                <span className={`${inspectorOpen ? 'hidden 2xl:inline-flex' : 'hidden md:inline-flex'} items-center gap-1 h-7 px-2 rounded-md border border-slate-200 bg-[#FBFBFC] text-[10.5px] font-mono text-slate-500 whitespace-nowrap shrink-0`}>
                   <Coins size={11} className="text-amber-500 shrink-0" />
                   <span>{thread.usageTotal.estimated ? '~' : ''}{formatTokenCount(totalTok)} · {formatCost(cost, currency)}</span>
                 </span>
@@ -783,7 +785,7 @@ export default function ChatThreadView({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 sm:py-6">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 py-4 sm:py-6">
         {!repo ? (
           <div className="h-full flex items-center justify-center">
             <div className="max-w-[460px] w-full rounded-2xl border border-slate-200 bg-[#FBFBFC] p-7 text-center space-y-4">
@@ -807,9 +809,7 @@ export default function ChatThreadView({
         ) : thread.messages.length === 0 ? (
           <div className="max-w-[680px] min-h-full mx-auto flex flex-col justify-center py-6 space-y-6 fade-up">
             <div className="space-y-3 text-center">
-              <div className="w-11 h-11 rounded-2xl bg-[#EEF2FF] text-[#4268E8] grid place-items-center mx-auto shadow-xs">
-                <Sparkles size={22} strokeWidth={2.2} />
-              </div>
+              <StarArkLogo size={44} className="mx-auto shadow-sm" />
               <div>
                 <h2 className="text-[22px] font-bold text-slate-900 tracking-tight leading-snug">今天想在 {repo.name} 里完成什么？</h2>
                 <p className="text-[12.5px] text-slate-500 mt-1">
@@ -831,8 +831,8 @@ export default function ChatThreadView({
                     }}
                     className="group text-left rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.08)] hover:border-slate-300 hover:-translate-y-0.5 p-3.5 transition-all flex items-start gap-3"
                   >
-                    <span className={`w-8 h-8 rounded-lg border grid place-items-center shrink-0 mt-0.5 ${st.badgeCls}`}>
-                      <StIcon size={15} strokeWidth={2} />
+                    <span className={`w-9 h-9 rounded-xl grid place-items-center shrink-0 mt-0.5 ${st.badgeCls}`}>
+                      <StIcon size={17} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
@@ -881,7 +881,7 @@ export default function ChatThreadView({
                         ))}
                       </div>
                     )}
-                    <div className="text-[13px] text-slate-900 whitespace-pre-wrap leading-relaxed">{m.content}</div>
+                    <div className="text-[13px] text-slate-900 whitespace-pre-wrap break-words leading-relaxed">{m.content}</div>
                   </div>
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition text-[10.5px] text-slate-400 pr-1">
                     <button
@@ -940,7 +940,7 @@ export default function ChatThreadView({
                       </div>
                     </div>
                   ) : (
-                    <div className="text-[13.5px] text-slate-800 space-y-1">
+                    <div className="text-[13.5px] text-slate-800 space-y-1 min-w-0 break-words">
                       {renderFormattedText(m.content, (filePath) => {
                         onOpenFiles?.()
                         window.setTimeout(() => {
@@ -980,9 +980,9 @@ export default function ChatThreadView({
                     const tot = m.usage.inputTokens + m.usage.outputTokens
                     const { cost, currency } = computeUsageCost(m.usage, route.model, prov)
                     return (
-                      <div className="text-[10.5px] font-mono text-slate-400 flex items-center gap-2 pt-0.5">
-                        <Coins size={11} className="text-amber-500 shrink-0" />
-                        <span>
+                      <div className="text-[10.5px] font-mono text-slate-400 flex items-start gap-1.5 pt-0.5 min-w-0">
+                        <Coins size={11} className="text-amber-500 shrink-0 mt-0.5" />
+                        <span className="flex-1 min-w-0 break-words">
                           本轮 {m.usage.estimated ? '估算 ~' : ''}{formatTokenCount(tot)} tokens（入 {formatTokenCount(m.usage.inputTokens)} / 出 {formatTokenCount(m.usage.outputTokens)} · {m.usage.calls} 次调用 · 约 {formatCost(cost, currency)}）
                         </span>
                       </div>
@@ -1512,13 +1512,13 @@ export default function ChatThreadView({
                     }`}
                   >
                     <Shield size={10} /> Worktree 隔离
-                    <button type="button" onClick={onToggleWorktreeIsolated} className="hover:text-rose-600"><X size={10} /></button>
+                    <button type="button" onClick={onToggleWorktreeIsolated} aria-label="关闭 Worktree 隔离" className="hover:text-rose-600"><X size={10} /></button>
                   </span>
                 )}
                 {mentionedFiles.map((f) => (
                   <span key={f} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-mono text-slate-700">
                     @{f}
-                    <button type="button" onClick={() => setMentionedFiles((p) => p.filter((x) => x !== f))} className="hover:text-rose-600"><X size={10} /></button>
+                    <button type="button" onClick={() => setMentionedFiles((p) => p.filter((x) => x !== f))} aria-label={`移除文件 ${f}`} className="hover:text-rose-600"><X size={10} /></button>
                   </span>
                 ))}
               </div>
@@ -1629,7 +1629,7 @@ export default function ChatThreadView({
                       >
                         <ImagePlus size={12} className="text-slate-500" />
                         <span className="flex-1">上传图片 / 粘贴截图</span>
-                        <kbd className="text-[10px] text-slate-400">⌘V</kbd>
+                        <kbd className="text-[10px] text-slate-400">{formatShortcutLabel('Mod+V')}</kbd>
                       </button>
                       <button
                         type="button"
@@ -1825,21 +1825,14 @@ export default function ChatThreadView({
                     aria-label="上下文用量"
                     className="w-7 h-7 rounded-full border border-slate-200 bg-white hover:bg-slate-50 grid place-items-center shrink-0 transition"
                   >
-                  <svg width="16" height="16" viewBox="0 0 20 20" className="-rotate-90">
-                    <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="2.4" className="text-slate-200" />
-                    <circle
-                      cx="10"
-                      cy="10"
-                      r="7"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeDasharray={44}
-                      strokeDashoffset={44 - (44 * Math.min(100, Math.max(4, ctxStats.percent))) / 100}
-                      strokeLinecap="round"
-                      className={ctxStats.percent >= 72 ? 'text-amber-500' : 'text-blue-600'}
-                    />
-                  </svg>
+                  <span
+                    className="w-4 h-4 rounded-full grid place-items-center"
+                    style={{
+                      background: `conic-gradient(${ctxStats.percent >= 72 ? '#f59e0b' : '#2563eb'} ${Math.min(100, Math.max(4, ctxStats.percent)) * 3.6}deg, #e2e8f0 0deg)`,
+                    }}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-white" />
+                  </span>
                   </button>
                 </Tooltip>
               </div>

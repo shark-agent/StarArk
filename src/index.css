@@ -3,9 +3,15 @@
 @tailwind utilities;
 
 html, body, #root { height: 100%; }
+html { font-size: 16px; }
 :root, html, body { color-scheme: light; }
-body { background: #F6F7F9; color: #111827; font-size: 13px; font-weight: 450; font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
-button { font-weight: 500; }
+body { background: #F6F7F9; color: #111827; font-size: 14px; font-weight: 500; font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
+button, input, textarea, select, code, pre, kbd, samp { font-weight: 500; }
+.font-normal { font-weight: 500; }
+.font-light { font-weight: 450; }
+.text-\[10px\] { font-size: 11px; }
+.text-\[10\.5px\] { font-size: 12px; }
+.text-\[11px\] { font-size: 12px; }
 :where(
   input:not([type="checkbox"]):not([type="radio"]):not([class*="bg-"]),
   textarea:not([class*="bg-"]),

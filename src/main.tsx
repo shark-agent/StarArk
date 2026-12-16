@@ -2,6 +2,7 @@
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import ErrorBoundary from './components/ErrorBoundary'
+import './styles/remix-font.css'
 import './index.css'
 import { ThemeProvider } from './theme/ThemeContext'
 import { initializeTheme } from './theme/themeStore'
