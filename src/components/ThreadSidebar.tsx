@@ -610,6 +610,26 @@ export default function ThreadSidebar({
           <span className="text-[12.5px] font-semibold text-slate-800 truncate">开发者工作区</span>
         </button>
         <div className="flex items-center gap-0.5 shrink-0">
+          <Tooltip content="模型与安全设置" side="top" shortcut="Ctrl+,">
+            <button
+              type="button"
+              onClick={() => { onOpenSettings(); onCloseMobile?.() }}
+              aria-label="模型与安全设置"
+              className={`p-1.5 rounded-md hover:bg-slate-200/60 ${view === 'settings' ? 'text-slate-900 bg-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+            >
+              <Settings size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip content="接入本地项目" side="top">
+            <button
+              type="button"
+              onClick={() => { onOpenOnboarding(); onCloseMobile?.() }}
+              aria-label="接入本地项目"
+              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/60"
+            >
+              <FolderPlus size={14} />
+            </button>
+          </Tooltip>
           {onOpenAbout && (
             <Tooltip content="关于 StarArk" side="top">
               <button
@@ -622,26 +642,6 @@ export default function ThreadSidebar({
               </button>
             </Tooltip>
           )}
-          <Tooltip content="接入本地项目" side="top">
-            <button
-              type="button"
-              onClick={() => { onOpenOnboarding(); onCloseMobile?.() }}
-              aria-label="接入本地项目"
-              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/60"
-            >
-              <FolderPlus size={14} />
-            </button>
-          </Tooltip>
-          <Tooltip content="模型与安全设置" side="top" shortcut="Ctrl+,">
-            <button
-              type="button"
-              onClick={() => { onOpenSettings(); onCloseMobile?.() }}
-              aria-label="模型与安全设置"
-              className={`p-1.5 rounded-md hover:bg-slate-200/60 ${view === 'settings' ? 'text-slate-900 bg-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
-            >
-              <Settings size={14} />
-            </button>
-          </Tooltip>
         </div>
       </div>
     </aside>
