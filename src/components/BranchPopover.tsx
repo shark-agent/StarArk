@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -64,6 +65,17 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
   const [copiedPub, setCopiedPub] = useState(false)
   const [pushedWebUrl, setPushedWebUrl] = useState('')
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
+
+  const updatePopoverPos = useCallback(() => {
+    const el = rootRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const popoverWidth = 320
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - popoverWidth - 12))
+    setPopoverPos({ top: rect.bottom + 6, left })
+  }, [])
 
   useEffect(() => {
     setActiveCurrent(currentBranch || 'main')
@@ -96,22 +108,35 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
   useEffect(() => {
     setBrowserOccluded('branch-popover', open)
     if (open) {
+      updatePopoverPos()
       void loadBranches()
       void inspectGitSshAndGh().then(setSshInfo)
     }
     return () => setBrowserOccluded('branch-popover', false)
-  }, [open, repoPath])
+  }, [open, repoPath, updatePopoverPos])
 
   useEffect(() => {
     if (!open) return
     const onDocDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      if (
+        rootRef.current &&
+        !rootRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
         setOpen(false)
       }
     }
+    const onReposition = () => updatePopoverPos()
     document.addEventListener('mousedown', onDocDown)
-    return () => document.removeEventListener('mousedown', onDocDown)
-  }, [open])
+    window.addEventListener('resize', onReposition)
+    window.addEventListener('scroll', onReposition, true)
+    return () => {
+      document.removeEventListener('mousedown', onDocDown)
+      window.removeEventListener('resize', onReposition)
+      window.removeEventListener('scroll', onReposition, true)
+    }
+  }, [open, updatePopoverPos])
 
   const runAction = async (
     action: 'checkout' | 'create' | 'rename' | 'delete' | 'fetch' | 'pull' | 'push' | 'merge-main' | 'set-config',
@@ -181,8 +206,13 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
         {hasGit && <span className="text-[9px] text-slate-400 shrink-0">▾</span>}
       </button>
 
-      {open && (
-        <div className="absolute left-0 top-full z-50 mt-1.5 w-80 rounded-xl border border-slate-200/90 bg-white shadow-xl">
+      {open &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{ top: popoverPos.top, left: popoverPos.left }}
+            className="fixed z-50 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-slate-200/90 bg-white shadow-xl"
+          >
           <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
             <div className="min-w-0">
               <div className="text-[12px] font-semibold text-slate-900">Git 分支与同步控制台</div>
@@ -512,8 +542,9 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
               ))
             )}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </div>
   )
 }
