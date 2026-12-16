@@ -167,18 +167,18 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
   }
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative max-w-full">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         disabled={!hasGit}
-        className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-slate-50/90 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60 transition-colors"
+        className="inline-flex items-center gap-1 max-w-full min-w-0 rounded-md border border-slate-200/80 bg-slate-50/90 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60 transition-colors"
       >
-        <GitBranch size={11} className="text-slate-500" />
-        <span className="truncate max-w-[160px] font-mono">
+        <GitBranch size={11} className="text-slate-500 shrink-0" />
+        <span className="truncate min-w-0 max-w-[160px] font-mono">
           {repoName} · {activeCurrent}
         </span>
-        {hasGit && <span className="text-[9px] text-slate-400">▾</span>}
+        {hasGit && <span className="text-[9px] text-slate-400 shrink-0">▾</span>}
       </button>
 
       {open && (

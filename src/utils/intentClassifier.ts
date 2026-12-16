@@ -3,10 +3,10 @@ import type { ImageAttachment, Skill } from '../types/agent'
 export type IntentMode = 'qa' | 'readonly' | 'coding'
 
 const CODING_ACTION_RE =
-  /(修复|修改|改动|改一下|重构|实现|新增|添加|补充|创建|新建|删除|移除|优化|升级|配置|初始化|部署|运行|执行|测试|推送|提交|建仓|写一个|帮我写|fix|refactor|implement|add|create|remove|delete|update|edit|patch|build|test|run|push|commit|deploy|bug|报错|异常|报错了|失败|崩溃)/i
+  /(修复|修改|改动|改一下|重构|实现|新增|添加|补充|创建|新建|删除|移除|优化|升级|配置|初始化|部署|运行|执行|测试|推送|提交|建仓|写一个|帮我写|交换|调换|调整|移动|挪到|替换|隐藏|显示|去掉|删掉|改名|重命名|对齐|排版|美化|fix|refactor|implement|add|create|remove|delete|update|edit|patch|build|test|run|push|commit|deploy|swap|reorder|move|hide|show|rename|adjust|align|bug|报错|异常|报错了|失败|崩溃)/i
 
 const REPO_CONTEXT_RE =
-  /(这个项目|当前项目|当前仓库|代码里|文件里|源码|目录|分支|git|哪里|在哪|怎么实现|如何工作|架构|依赖|package\.json|src\/|how does|where is)/i
+  /(这个项目|当前项目|当前仓库|代码里|文件里|源码|目录|分支|git|哪里|在哪|怎么实现|如何工作|架构|依赖|package\.json|src\/|左侧栏|侧边栏|导航栏|顶部栏|标题栏|底部|菜单|弹窗|对话框|按钮|图标|页面|组件|面板|界面|视图|how does|where is|sidebar|navbar|header|footer|modal|dialog|button|component|panel|view)/i
 
 const FILE_EXT_RE = /[\w./-]+\.(ts|tsx|js|jsx|py|rs|go|css|html|json|md|sql|sh|ps1|yaml|yml)\b/i
 

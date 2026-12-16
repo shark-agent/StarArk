@@ -323,6 +323,7 @@ export interface WorkbenchSettings {
     review: StageRoute
   }
   fallbackRoute?: StageRoute
+  mergeRoute?: StageRoute
   localFallback: boolean
   ide: 'Cursor' | 'VS Code' | 'Zed'
   sandboxMode: 'git worktree' | 'Docker 容器' | '本地隔离目录'

@@ -356,26 +356,28 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               </div>
                               <span className="text-[11px] text-slate-500 font-mono">强度：{curStrengthTip}</span>
                             </div>
-                            <div className="grid grid-cols-[150px_1fr_auto] gap-2.5 items-center">
+                            <div className="flex flex-wrap items-center gap-2">
                               <SelectMenu
+                                className="w-full sm:w-[136px] shrink-0"
                                 value={prov.id}
                                 options={enabledProviders.map((p) => ({ value: p.id, label: p.name }))}
                                 onChange={(pid) => switchRouteProvider(st.key, pid)}
                               />
                               <SelectMenu
+                                className="flex-1 min-w-[160px]"
                                 value={provModels.includes(route.model) ? route.model : ''}
                                 options={provModels.map((m) => ({ value: m, label: m }))}
                                 placeholder={provModels.length === 0 ? '请先在下方拉取并选择模型' : '请选择模型...'}
                                 emptyText="该供应商尚未添加模型，请先在下方拉取并从下拉框选择"
                                 onChange={(m) => updateRoute(st.key, { model: m })}
                               />
-                              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5">
+                              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5 shrink-0">
                                 {strengths.map((s) => (
                                   <Tooltip key={s.v} content={s.tip}>
                                     <button
                                       type="button"
                                       onClick={() => updateRoute(st.key, { strength: s.v })}
-                                      className={`px-2.5 h-7 rounded-md text-[11px] transition ${
+                                      className={`px-2.5 h-7 rounded-md text-[11px] whitespace-nowrap shrink-0 transition ${
                                         route.strength === s.v ? 'bg-white text-slate-900 shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-700'
                                       }`}
                                     >
@@ -450,6 +452,65 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                     </div>
                   </div>
 
+                  <div className="rounded-lg border border-slate-200 bg-[#FBFBFC] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-900">代码冲突 AI 智能融合路由（自动合并）</div>
+                        <div className="text-[11px] text-slate-500">三方自动合并遇到重叠冲突时调用该模型进行语义融合（未指定时默认跟随「2. 补丁生成与多文件重构」模型）</div>
+                      </div>
+                      {settings.mergeRoute?.providerId && (
+                        <button
+                          type="button"
+                          onClick={() => onChange({ mergeRoute: undefined })}
+                          className="text-[11px] text-slate-400 hover:text-rose-600 whitespace-nowrap shrink-0"
+                        >
+                          清除
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <SelectMenu
+                        value={settings.mergeRoute?.providerId ?? ''}
+                        options={[
+                          { value: '', label: '默认跟随编码阶段模型' },
+                          ...enabledProviders.map((p) => ({ value: p.id, label: p.name })),
+                        ]}
+                        onChange={(pid) => {
+                          if (!pid) {
+                            onChange({ mergeRoute: undefined })
+                            return
+                          }
+                          const p = enabledProviders.find((x) => x.id === pid)
+                          onChange({
+                            mergeRoute: {
+                              providerId: pid,
+                              model: p?.models[0] ?? '',
+                              strength: settings.mergeRoute?.strength ?? 'medium',
+                            },
+                          })
+                        }}
+                      />
+                      <SelectMenu
+                        value={settings.mergeRoute?.model ?? ''}
+                        options={(
+                          enabledProviders.find((x) => x.id === settings.mergeRoute?.providerId)?.models ?? []
+                        ).map((m) => ({ value: m, label: m }))}
+                        placeholder={settings.mergeRoute?.providerId ? '选择融合模型...' : '当前跟随编码阶段模型'}
+                        emptyText="请先选择启用了模型的供应商"
+                        onChange={(m) =>
+                          settings.mergeRoute?.providerId &&
+                          onChange({
+                            mergeRoute: {
+                              providerId: settings.mergeRoute.providerId,
+                              model: m,
+                              strength: settings.mergeRoute.strength ?? 'medium',
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                     <div>
                       <div className="text-xs font-semibold text-slate-800">离线或限流时自动切换本地 Ollama 兜底</div>
@@ -460,13 +521,13 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                 </section>
 
                 <section className="rounded-xl border border-slate-200 bg-white">
-                  <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between rounded-t-xl">
-                    <div>
+                  <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 rounded-t-xl">
+                    <div className="min-w-0">
                       <h2 className="text-sm font-semibold text-slate-900">供应商与模型库管理</h2>
                       <p className="text-xs text-slate-500 mt-0.5">点击左侧任意供应商配置 API Key、Base URL 与该供应商下的可用模型</p>
                     </div>
-                    <button onClick={() => { setAddingProvider((v) => !v); setProviderErr('') }} className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 flex items-center gap-1">
-                      <Plus size={13} /> 新增供应商
+                    <button onClick={() => { setAddingProvider((v) => !v); setProviderErr('') }} className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                      <Plus size={13} className="shrink-0" /> 新增供应商
                     </button>
                   </div>
 
@@ -497,15 +558,15 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                     </div>
                   )}
 
-                  <div className="flex min-h-[290px]">
-                    <div className="w-52 shrink-0 border-r border-slate-100 bg-[#FBFBFC] p-2.5 space-y-1 rounded-bl-xl">
+                  <div className="flex flex-col lg:flex-row min-h-[290px]">
+                    <div className="w-full lg:w-44 xl:w-48 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-100 bg-[#FBFBFC] p-2.5 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible lg:rounded-bl-xl">
                       {settings.providers.map((p) => {
                         const sel = p.id === activeProvider?.id
                         return (
                           <button
                             key={p.id}
                             onClick={() => { setSelectedPid(p.id); setNewModelId(''); setModelErr('') }}
-                            className={`w-full text-left px-3 py-2 rounded-lg border transition flex items-center justify-between gap-2 ${
+                            className={`shrink-0 lg:shrink lg:w-full text-left px-3 py-2 rounded-lg border transition flex items-center justify-between gap-2 ${
                               sel ? 'bg-white border-slate-900 shadow-sm' : 'border-transparent hover:bg-slate-100/80'
                             }`}
                           >
@@ -514,7 +575,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${p.enabled ? 'bg-emerald-500' : 'bg-slate-300'}`} />
                                 <span className={`text-xs truncate ${sel ? 'font-semibold text-slate-900' : 'font-medium text-slate-700'}`}>{p.name}</span>
                               </div>
-                              <div className="text-[10px] text-slate-400 pl-3">{p.models.length} 个模型</div>
+                              <div className="text-[10px] text-slate-400 pl-3 whitespace-nowrap">{p.models.length} 个模型</div>
                             </div>
                           </button>
                         )
@@ -522,15 +583,15 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                     </div>
 
                     {activeProvider && (
-                      <div className="flex-1 p-5 space-y-4">
-                        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                          <div>
-                            <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0 p-4 sm:p-5 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <h3 className="text-sm font-semibold text-slate-900">{activeProvider.name}</h3>
                               <span className="text-[11px] text-slate-400">{activeProvider.vendor}</span>
                             </div>
                             {activePing?.state === 'error' && (
-                              <div className="text-[11px] text-rose-600 mt-1 flex items-center gap-1"><AlertCircle size={11} /> {activePing.msg}</div>
+                              <div className="text-[11px] text-rose-600 mt-1 flex items-center gap-1"><AlertCircle size={11} className="shrink-0" /> {activePing.msg}</div>
                             )}
                           </div>
                           <div className="flex items-center gap-3 shrink-0">
@@ -543,8 +604,8 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3">
-                          <label className="block">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block min-w-0">
                             <span className="text-[11px] text-slate-500">API Base URL</span>
                             <input
                               value={activeProvider.baseUrl}
@@ -552,7 +613,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-mono outline-none focus:border-slate-400"
                             />
                           </label>
-                          <label className="block">
+                          <label className="block min-w-0">
                             <span className="text-[11px] text-slate-500">{activeProvider.isLocal ? '本地连接模式' : 'API Key（系统钥匙串加密）'}</span>
                             <div className="mt-1 flex items-center h-8 px-2.5 rounded-lg border border-slate-200 focus-within:border-slate-400">
                               <input
@@ -564,7 +625,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                                 className="flex-1 min-w-0 bg-transparent outline-none text-xs font-mono disabled:text-slate-400"
                               />
                               {!activeProvider.isLocal && (
-                                <button type="button" onClick={() => setShowKey((s) => ({ ...s, [activeProvider.id]: !s[activeProvider.id] }))} className="text-slate-400 hover:text-slate-600 ml-1">
+                                <button type="button" onClick={() => setShowKey((s) => ({ ...s, [activeProvider.id]: !s[activeProvider.id] }))} className="text-slate-400 hover:text-slate-600 ml-1 shrink-0">
                                   {showKey[activeProvider.id] ? <EyeOff size={13} /> : <Eye size={13} />}
                                 </button>
                               )}
@@ -572,8 +633,8 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                           </label>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-3">
-                          <label className="block">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <label className="block min-w-0">
                             <span className="text-[11px] text-slate-500">输入参考单价 (每百万 Tokens，可选)</span>
                             <input
                               type="number"
@@ -588,7 +649,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-mono outline-none focus:border-slate-400"
                             />
                           </label>
-                          <label className="block">
+                          <label className="block min-w-0">
                             <span className="text-[11px] text-slate-500">输出参考单价 (每百万 Tokens，可选)</span>
                             <input
                               type="number"
@@ -603,7 +664,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               className="mt-1 w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-mono outline-none focus:border-slate-400"
                             />
                           </label>
-                          <label className="block">
+                          <label className="block min-w-0">
                             <span className="text-[11px] text-slate-500">计费币种</span>
                             <select
                               value={activeProvider.priceCurrency ?? '¥'}
@@ -617,7 +678,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                         </div>
 
                         <div className="space-y-2.5 pt-1">
-                          <div className="flex items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="text-[11px] font-medium text-slate-600 min-w-0">
                               可用模型配置（已选 {activeProvider.models.length} 个）
                             </div>
@@ -640,7 +701,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
 
                           <div className="flex items-center gap-2">
                             <SelectMenu
-                              className="flex-1"
+                              className="flex-1 min-w-0"
                               value=""
                               searchable
                               searchPlaceholder="筛选模型..."
@@ -662,7 +723,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               <button
                                 type="button"
                                 onClick={() => addAllFetched(activeProvider)}
-                                className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 shrink-0"
+                                className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
                               >
                                 全部加入
                               </button>
@@ -690,9 +751,9 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               onChange={(e) => { setNewModelId(e.target.value); setModelErr('') }}
                               onKeyDown={(e) => e.key === 'Enter' && addModel()}
                               placeholder={`或手动补充模型 ID（如 ${activeProvider.isLocal ? 'qwen2.5-coder:14b' : 'claude-sonnet-4-5'}）`}
-                              className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-mono outline-none focus:border-slate-400"
+                              className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-mono outline-none focus:border-slate-400"
                             />
-                            <button onClick={addModel} className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-1 shrink-0">
+                            <button onClick={addModel} className="h-8 px-3 rounded-lg border border-slate-200 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-1 whitespace-nowrap shrink-0">
                               <Plus size={12} /> 手动添加
                             </button>
                           </div>

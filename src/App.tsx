@@ -1289,7 +1289,13 @@ export default function App() {
       let aiMergedCount = 0
       const failedFiles: string[] = []
       if (trueConflicts.length > 0) {
-        const route = settings.routes.coding
+        const customMergeProv = settings.mergeRoute?.providerId
+          ? settings.providers.find((p) => p.id === settings.mergeRoute!.providerId && p.enabled)
+          : undefined
+        const route =
+          customMergeProv && settings.mergeRoute?.model
+            ? settings.mergeRoute
+            : settings.routes.coding
         const prov = settings.providers.find((p) => p.id === route.providerId && p.enabled)
         if (!prov || !route.model || (!prov.isLocal && !prov.apiKey.trim())) {
           patchThread(activeThread.id, (t) => ({

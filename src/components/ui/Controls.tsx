@@ -52,11 +52,11 @@ export function SelectMenu({
     : options
 
   return (
-    <div ref={ref} className={`relative ${open ? 'z-50' : ''} ${className}`}>
+    <div ref={ref} className={`relative min-w-0 ${open ? 'z-50' : ''} ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`w-full h-9 px-3 rounded-lg border bg-white text-xs flex items-center justify-between gap-2 transition ${
+        className={`w-full min-w-0 h-9 px-3 rounded-lg border bg-white text-xs flex items-center justify-between gap-2 transition ${
           open ? 'border-slate-900 ring-2 ring-slate-200' : 'border-slate-200 hover:border-slate-300'
         } ${current ? 'text-slate-800' : 'text-slate-400'}`}
       >

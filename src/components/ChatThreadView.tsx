@@ -609,7 +609,7 @@ export default function ChatThreadView({
     <main className="flex-1 min-w-0 flex flex-col bg-white">
       <div className="h-10 shrink-0 px-3 sm:px-5 border-b border-slate-100 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 relative">
-          <Tooltip content="点击管理对话（重命名 / 置顶 / 分享 / 归档 / 删除）">
+          <Tooltip content="点击管理对话（重命名 / 置顶 / 分享 / 归档 / 删除）" className="min-w-0 shrink">
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setTitleMenuOpen((v) => !v) }}
@@ -685,13 +685,13 @@ export default function ChatThreadView({
             </span>
           )}
           {thread.messages.length === 0 && repos.length > 1 && onAssignRepo ? (
-            <label className="hidden sm:inline-flex items-center gap-1 px-2 h-6 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-mono text-slate-700 shrink-0">
+            <label className="hidden sm:inline-flex items-center gap-1 px-2 h-6 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-mono text-slate-700 min-w-0 max-w-[160px]">
               <FolderGit2 size={11} className="text-slate-400 shrink-0" />
               <select
                 aria-label="选择本对话所属项目"
                 value={repo?.id ?? ''}
                 onChange={(e) => onAssignRepo(e.target.value)}
-                className="bg-transparent outline-none cursor-pointer pr-1"
+                className="bg-transparent outline-none cursor-pointer pr-1 min-w-0 truncate"
               >
                 {repos.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -702,7 +702,7 @@ export default function ChatThreadView({
             </label>
           ) : null}
           {repo && (
-            <div className="hidden sm:block shrink-0">
+            <div className="hidden sm:block min-w-0 shrink">
               <BranchPopover
                 repoPath={repo.path}
                 repoName={repo.name}
@@ -996,13 +996,14 @@ export default function ChatThreadView({
                         {m.intentMode === 'qa' ? '纯问答' : m.intentMode === 'readonly' ? '只读分析' : '工程执行'}
                       </span>
                     )}
-                    {m.intentMode === 'qa' && onSwitchToCodingMode && (
+                    {(m.intentMode === 'qa' || m.intentMode === 'readonly') && onSwitchToCodingMode && (
                       <button
                         type="button"
                         onClick={onSwitchToCodingMode}
+                        title="以工程执行模式重新处理该请求（可分析并修改代码）"
                         className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10.5px] font-medium"
                       >
-                        转入代码库分析
+                        转为工程执行
                       </button>
                     )}
                     <button

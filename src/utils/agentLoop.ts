@@ -341,7 +341,9 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     updateLastTrace({ status: 'ok', durationMs: Date.now() - t0 })
   }
 
-  if (!resumeCheckpoint && !resumeState && !resumeAlign && !alignMode && multiAgent && userInput.trim()) {
+  const intentMode = classifyUserIntent(userInput, mentionedFiles, images, skill, params.forceIntentMode)
+
+  if (!resumeCheckpoint && !resumeState && !resumeAlign && !alignMode && multiAgent && intentMode !== 'qa' && userInput.trim()) {
     const scout = await runScoutPhase({
       settings,
       execPath,
@@ -374,7 +376,6 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
       ].filter(Boolean)
     : []
 
-  const intentMode = classifyUserIntent(userInput, mentionedFiles, images, skill, params.forceIntentMode)
   const effectiveAlignMode = intentMode === 'coding' && alignMode
 
   const alignLines = effectiveAlignMode
@@ -388,12 +389,14 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
       ? [
           '[当前处于：纯概念问答模式]',
           '- 开发者提出的是通用技术/概念问题，无需扫描或修改本地仓库。',
-          '- 请直接用清晰、精准的中文（支持 Markdown）作答，直接输出 {"action":"final","summary":"..."} 或自然语言回复。',
+          '- 【重要】如果用户的真实意图是查看、分析或修改当前本地项目/代码/界面，严禁在回复中要求用户“切换可编辑模式”或自行编造不存在的界面按钮名称；请直接调用 {"action":"escalate_to_coding","reason":"简要说明为何需要转入工程执行"}，系统会自动无缝切换到工程执行模式继续处理。',
+          '- 若确属通用问答，请直接用清晰、精准的中文（支持 Markdown）作答，直接输出 {"action":"final","summary":"..."} 或自然语言回复。',
         ]
       : intentMode === 'readonly'
         ? [
             '[当前处于：代码库只读分析模式]',
             '- 允许使用 list_files / search_text / read_files / git_status / git_diff / list_skills 检索当前项目，但严格禁止调用 edit_file / create_file / ssh_keygen / remote_repo_create 修改文件。',
+            '- 【重要】如果用户明确要求修改代码或创建文件，严禁自行编造不存在的界面模式名称；请直接调用 {"action":"escalate_to_coding","reason":"简要说明需要修改代码"} 自动转入工程执行模式。',
           ]
         : []
 
@@ -430,7 +433,10 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
     '16. {"action":"final","summary":"用清晰自然的中文（支持简洁 Markdown）向开发者汇报你的分析结论、修改内容与实证数据"}',
     '',
     '工作准则：',
-    '- 每次回复只输出一个 JSON 对象；如果你已经完成所有操作并准备回复用户，请使用 action="final"（或直接用纯自然语言回答问答类问题）。',
+    '- 每次回复只输出一个 JSON 对象；' +
+      (intentMode === 'coding'
+        ? '在完成所有排查与修改之前，严禁只用纯自然语言回复或做口头承诺（如“我现在就查看…”），请直接输出工具 JSON；全部完成后再使用 action="final"。'
+        : '如果你已经完成所有操作并准备回复用户，请使用 action="final"（或直接用纯自然语言回答问答类问题）。'),
     '- 修改已有文件前，必须先通过 read_files 确认过精确原文；search 必须逐字匹配（含缩进）。',
     evidenceRule,
   ].join('\n')
@@ -462,7 +468,7 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
       pushTrace({ id: tid(), tool: 'ask_alignment', label: '对齐回答', detail: resumeAlign.userReply, status: 'ok' })
       conv.push({
         role: 'user',
-        content: `[开发者回答对齐问题] ${resumeAlign.userReply}\n请基于此更新理解并继续只问 1 个关键问题，或如果已充分对齐则告知已准备好开始动手。`,
+        content: `[开发者回答对齐问题] ${resumeAlign.userReply}\n请基于此更新理解：若仍有未明确的取舍，继续调用 ask_alignment 只问 1 个关键问题；若已充分对齐，也必须调用 ask_alignment 输出最终确认的 To-Do 清单让开发者点击「开始实施」，严禁只用纯文本回复“已准备好开始动手”就结束。`,
       })
     }
   } else if (resumeState) {
@@ -512,6 +518,8 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
   }
 
   let finalSummary = ''
+  let toolCallsThisTurn = 0
+  let codingNudgeCount = 0
   const kind = providerKind(prov.id, prov.baseUrl, prov.kind)
 
   const saveCp = () => {
@@ -638,6 +646,35 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
 
     // Plain natural language reply or explicit final action -> enforce evidence if edits happened!
     if (!act || act.action === 'final') {
+      const candidateText = act ? String(act.summary ?? '').trim() : rawText
+      if (effectiveAlignMode && codingNudgeCount < 2 && step < MAX_LOOP_STEPS - 2) {
+        codingNudgeCount++
+        conv.push({ role: 'assistant', content: rawText })
+        conv.push({
+          role: 'user',
+          content:
+            '[系统拦截] 当前处于「动手前先对齐」阶段，不能只用纯文本回复“已对齐/准备开始动手”就结束。请调用 {"action":"ask_alignment",...} 输出目标复述与 To-Do 清单，以便开发者确认并点击开始实施。',
+        })
+        continue
+      }
+      if (
+        intentMode === 'coding' &&
+        !effectiveAlignMode &&
+        toolCallsThisTurn === 0 &&
+        !editedThisTurn &&
+        codingNudgeCount < 2 &&
+        step < MAX_LOOP_STEPS - 2 &&
+        (!act || /(我现在就|我这就|接下来我将|开始查看|开始排查|准备开始|进入执行阶段|提交变更供|立即查看|先查看|让我先)/.test(candidateText))
+      ) {
+        codingNudgeCount++
+        conv.push({ role: 'assistant', content: rawText })
+        conv.push({
+          role: 'user',
+          content:
+            '[系统拦截] 你当前处于工程执行模式，禁止只输出口头承诺（如“我现在就查看…”）而不调用工具。请立即输出单个 JSON 工具调用（例如 {"action":"search_text","terms":[...],"reason":"..."} 或 {"action":"list_files","reason":"..."}）开始实际排查与修改。',
+        })
+        continue
+      }
       if (requireEvidence && editedThisTurn && !verifiedAfterLastEdit && step < MAX_LOOP_STEPS - 2) {
         conv.push({ role: 'assistant', content: rawText })
         conv.push({
@@ -646,14 +683,46 @@ export async function runAutonomousAgentTurn(params: AgentLoopParams): Promise<A
         })
         continue
       }
-      finalSummary = act ? String(act.summary ?? '').trim() : rawText
+      finalSummary = candidateText
       break
     }
 
+    toolCallsThisTurn++
     conv.push({ role: 'assistant', content: rawText })
     const actionName = String(act.action)
     const tStart = Date.now()
     let toolOutput = ''
+
+    if (actionName === 'escalate_to_coding') {
+      if (intentMode === 'coding') {
+        toolOutput = '当前已处于工程执行模式，请直接继续使用工具完成任务。'
+        conv.push({ role: 'user', content: `[工具返回 escalate_to_coding]\n${toolOutput}` })
+        continue
+      }
+      const escalateReason = String(act.reason ?? '识别到需要分析或修改当前项目').trim()
+      pushTrace({
+        id: tid(),
+        tool: 'ask_alignment',
+        label: '自动转入工程执行',
+        detail: escalateReason.slice(0, 80),
+        status: 'ok',
+      })
+      const prefixTraces = [...traces]
+      const escalated = await runAutonomousAgentTurn({
+        ...params,
+        existingWorktreePath: activeWorktreePath,
+        forceIntentMode: 'coding',
+        onTraceUpdate: (nextTraces) => onTraceUpdate([...prefixTraces, ...nextTraces]),
+      })
+      return {
+        ...escalated,
+        traces: [...prefixTraces, ...escalated.traces],
+        usage:
+          turnUsage.calls > 0 && escalated.usage
+            ? mergeTokenUsage(turnUsage, escalated.usage)
+            : escalated.usage ?? (turnUsage.calls > 0 ? turnUsage : undefined),
+      }
+    }
 
     if (actionName === 'ask_alignment') {
       const restatedGoal = String(act.restatedGoal ?? '正在对齐本次开发目标与问题边界').trim()
