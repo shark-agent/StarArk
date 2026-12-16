@@ -193,7 +193,7 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
                 <button
                   type="button"
                   onClick={() => setConfigOpen((v) => !v)}
-                  className={`rounded-md p-1 transition ${configOpen ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
+                  className={`rounded-md p-1 transition ${configOpen ? 'bg-[#4268E8] text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
                 >
                   <Settings2 size={12} />
                 </button>
@@ -287,7 +287,7 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
                   type="button"
                   disabled={Boolean(busyAction)}
                   onClick={() => void runAction('set-config')}
-                  className="rounded-md bg-slate-900 px-2.5 py-1 text-[10.5px] font-medium text-white hover:bg-slate-800 disabled:opacity-40 shrink-0"
+                  className="rounded-md bg-[#4268E8] px-2.5 py-1 text-[10.5px] font-medium text-white hover:bg-[#3557D0] disabled:opacity-40 shrink-0 transition"
                 >
                   {busyAction.startsWith('set-config') ? '保存中…' : '保存 Git 配置'}
                 </button>
@@ -376,7 +376,7 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
                 type="button"
                 disabled={!newBranch.trim() || Boolean(busyAction)}
                 onClick={() => void runAction('create', { branch: newBranch.trim() })}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#4268E8] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#3557D0] disabled:opacity-40 transition"
               >
                 <Plus size={11} />
                 新建
@@ -441,7 +441,7 @@ export function BranchPopover({ repoPath, repoName, currentBranch, hasGit, onBra
                           renaming.to.trim() &&
                           void runAction('rename', { branch: renaming.from, newName: renaming.to.trim() })
                         }
-                        className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white"
+                        className="rounded bg-[#4268E8] px-1.5 py-0.5 text-[10px] text-white"
                       >
                         确定
                       </button>

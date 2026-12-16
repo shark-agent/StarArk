@@ -4,7 +4,7 @@
 
 html, body, #root { height: 100%; }
 :root, html, body { color-scheme: light; }
-body { background: #F4F5F7; color: #111827; font-size: 13px; font-weight: 450; font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
+body { background: #F6F7F9; color: #111827; font-size: 13px; font-weight: 450; font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
 button { font-weight: 500; }
 :where(
   input:not([type="checkbox"]):not([type="radio"]):not([class*="bg-"]),
@@ -14,27 +14,27 @@ button { font-weight: 500; }
   background-color: #FFFFFF;
   color: #0F172A;
 }
-input[type="checkbox"], input[type="radio"] { color-scheme: light; accent-color: #0F172A; }
+input[type="checkbox"], input[type="radio"] { color-scheme: light; accent-color: #4268E8; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #D8DCE3; border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: #B8C0CC; }
-::selection { background: rgba(37, 99, 235, 0.14); color: inherit; }
+::selection { background: rgba(66, 104, 232, 0.14); color: inherit; }
 /* 静态外环替代无限 box-shadow 帧动画，避免空闲时持续触发软件光栅化重绘 */
-.breathe { box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16); }
+.breathe { box-shadow: 0 0 0 3px rgba(66, 104, 232, 0.18); }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: none;} }
 .fade-up { animation: fadeUp .18s ease-out; }
 
 
 /* ===== Dark theme (class-based, toggled on <html class="dark"> by App) ===== */
 html.dark, html.dark body { color-scheme: dark; }
-html.dark input[type="checkbox"], html.dark input[type="radio"] { color-scheme: dark; accent-color: #3B82F6; }
+html.dark input[type="checkbox"], html.dark input[type="radio"] { color-scheme: dark; accent-color: #4268E8; }
 html.dark body { background: #0F1217; color: #E6E9EF; }
 html.dark ::-webkit-scrollbar-thumb { background: #343B49; }
 
 /* surfaces */
 html.dark [class~="bg-white"], html.dark [class*="bg-white/"] { background-color: #161A22; }
-html.dark [class~="bg-[#F7F8FA]"] { background-color: #0F1217; }
+html.dark [class~="bg-[#F7F8FA]"], html.dark [class~="bg-[#F6F7F9]"] { background-color: #0F1217; }
 html.dark [class~="bg-[#FBFBFC]"] { background-color: #1A1F28; }
 html.dark [class~="bg-slate-50"], html.dark [class*="bg-slate-50/"] { background-color: #1A1F28; }
 html.dark [class~="bg-slate-100"], html.dark [class*="bg-slate-100/"] { background-color: #202633; }
@@ -45,9 +45,9 @@ html.dark [class~="bg-[#FBD9D9]"] { background-color: rgba(244, 63, 94, 0.22); }
 html.dark [class~="bg-[#D8F5DE]"] { background-color: rgba(16, 185, 129, 0.2); }
 
 /* primary dark buttons become brand blue; code blocks stay near-black */
-html.dark [class~="bg-slate-900"], html.dark [class~="bg-slate-800"], html.dark [class~="bg-slate-700"] { background-color: #2563EB; }
+html.dark [class~="bg-slate-900"], html.dark [class~="bg-slate-800"], html.dark [class~="bg-slate-700"] { background-color: #4268E8; }
 html.dark [class~="bg-slate-900"][class~="text-slate-100"] { background-color: #0B0E14; }
-html.dark [class*="hover:bg-slate-800"]:hover, html.dark [class*="hover:bg-slate-700"]:hover { background-color: #1D4ED8; }
+html.dark [class*="hover:bg-slate-800"]:hover, html.dark [class*="hover:bg-slate-700"]:hover { background-color: #3557D0; }
 
 /* text */
 html.dark [class~="text-slate-900"], html.dark [class~="text-slate-800"] { color: #E6E9EF; }
@@ -93,5 +93,5 @@ html.dark [class~="border-blue-100"], html.dark [class~="border-blue-200"], html
 /* saturated solid buttons keep white text */
 html.dark [class~="bg-emerald-700"], html.dark [class~="bg-emerald-800"] { background-color: #047857; }
 html.dark [class~="bg-rose-600"], html.dark [class~="bg-rose-700"] { background-color: #E11D48; }
-html.dark [class~="bg-blue-600"] { background-color: #2563EB; }
+html.dark [class~="bg-blue-600"], html.dark [class~="bg-[#4268E8]"] { background-color: #4268E8; }
 html.dark [class~="bg-emerald-700"] [class~="text-emerald-700"], html.dark [class~="bg-rose-600"] [class~="text-white"] { color: #FFFFFF; }

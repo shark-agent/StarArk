@@ -41,10 +41,10 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
       <div className="w-[min(94vw,400px)] h-full bg-white border-l border-slate-200 shadow-2xl flex flex-col fade-up" onMouseDown={(e) => e.stopPropagation()}>
         <div className="px-5 h-14 border-b border-slate-100 flex items-center justify-between">
           <div className="flex gap-4">
-            <button onClick={() => setTab('notify')} className={`text-[13px] font-semibold pb-0.5 border-b-2 ${tab === 'notify' ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-400'}`}>
+            <button onClick={() => setTab('notify')} className={`text-[13px] font-semibold pb-0.5 border-b-2 transition ${tab === 'notify' ? 'border-[#4268E8] text-[#4268E8]' : 'border-transparent text-slate-400 hover:text-slate-600'}`}>
               实时通知
             </button>
-            <button onClick={() => setTab('audit')} className={`text-[13px] font-semibold pb-0.5 border-b-2 ${tab === 'audit' ? 'border-slate-900 text-slate-900' : 'border-transparent text-slate-400'}`}>
+            <button onClick={() => setTab('audit')} className={`text-[13px] font-semibold pb-0.5 border-b-2 transition ${tab === 'audit' ? 'border-[#4268E8] text-[#4268E8]' : 'border-transparent text-slate-400 hover:text-slate-600'}`}>
               全局审计日志 ({globalAudit.length})
             </button>
           </div>
@@ -83,7 +83,7 @@ export default function NotificationsDrawer({ open, onClose, notifications, onMa
                         <button
                           type="button"
                           onClick={() => { onFixFromAlert(n); onClose() }}
-                          className="mt-2 h-7 px-2.5 rounded-lg bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-700 inline-flex items-center gap-1"
+                          className="mt-2 h-7 px-2.5 rounded-lg bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 transition"
                         >
                           <Sparkles size={11} /> 交给 Agent 自动排查修复 <ArrowRight size={11} />
                         </button>

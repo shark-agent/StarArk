@@ -136,7 +136,7 @@ export default function SkillView({
                   key={t}
                   onClick={() => setTab(t)}
                   className={`mr-6 pb-2.5 text-xs -mb-px border-b-2 transition whitespace-nowrap ${
-                    tab === t ? 'border-slate-900 text-slate-900 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-700'
+                    tab === t ? 'border-[#4268E8] text-[#4268E8] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-700'
                   }`}
                 >
                   {t === '真实复用记录' ? `${t} (${skill.runs.length})` : t}
@@ -277,7 +277,7 @@ export default function SkillView({
                   type="button"
                   disabled={!skill.enabled}
                   onClick={() => onUseSkill(skill)}
-                  className="h-8 px-4 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
+                  className="h-8 px-4 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 shadow-xs transition"
                 >
                   <Play size={12} className="shrink-0" />
                   <span>在对话中套用此技能</span>

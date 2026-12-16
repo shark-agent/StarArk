@@ -697,7 +697,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
                 <button
                   type="button"
                   onClick={() => void openNativeBrowserWindow(activeUrl)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4268E8] text-white text-[11px] hover:bg-[#3557D0] transition"
                 >
                   <ExternalLink size={12} /> 临时在外部窗口打开
                 </button>
@@ -718,7 +718,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
             <button
               type="button"
               onClick={() => window.open(activeUrl, '_blank', 'noopener,noreferrer')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] transition"
             >
               <ExternalLink size={13} /> 在新标签页打开
             </button>
@@ -743,7 +743,7 @@ export default function BrowserTab({ initialUrl = 'https://github.com', repoPath
               <button
                 type="button"
                 onClick={() => setReloadNonce((n) => n + 1)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11.5px] font-medium hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4268E8] text-white text-[11.5px] font-medium hover:bg-[#3557D0] transition"
               >
                 <RefreshCw size={12} /> 重新检测
               </button>

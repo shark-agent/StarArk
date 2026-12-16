@@ -158,13 +158,13 @@ export default function ChangesInspector({
         }}
         className="hidden lg:block absolute inset-y-0 -left-1 w-2 cursor-col-resize z-30 hover:bg-blue-500/30 transition-colors"
       />
-      <div className="h-10 shrink-0 px-3 border-b border-slate-100 flex items-center justify-between gap-2">
-        <div className="inline-flex items-center rounded-lg border border-slate-200/80 bg-slate-100/90 p-0.5 text-[11.5px]">
+      <div className="h-11 shrink-0 px-3 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div className="inline-flex items-center rounded-lg border border-slate-200/80 bg-[#F6F7F9] p-0.5 text-[11.5px]">
           <button
             type="button"
             onClick={() => onChangeTab('files')}
-            className={`px-2 h-6 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition ${
-              activeTab === 'files' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            className={`px-2.5 h-6 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition ${
+              activeTab === 'files' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
             <FolderTree size={12} />
@@ -173,21 +173,21 @@ export default function ChangesInspector({
           <button
             type="button"
             onClick={() => onChangeTab('review')}
-            className={`px-2 h-6 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition ${
-              activeTab === 'review' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            className={`px-2.5 h-6 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition ${
+              activeTab === 'review' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
             <FileDiff size={12} />
             <span>审查</span>
             {thread.files.length > 0 && (
-              <span className="text-[10px] font-mono px-1 rounded bg-slate-200/80 text-slate-700">{thread.files.length}</span>
+              <span className={`text-[10px] font-mono px-1 rounded ${activeTab === 'review' ? 'bg-[#EEF2FF] text-[#4268E8]' : 'bg-slate-200/80 text-slate-700'}`}>{thread.files.length}</span>
             )}
           </button>
           <button
             type="button"
             onClick={() => onChangeTab('git')}
-            className={`px-2 h-6 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition ${
-              activeTab === 'git' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            className={`px-2.5 h-6 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition ${
+              activeTab === 'git' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
             <GitBranch size={12} />
@@ -196,8 +196,8 @@ export default function ChangesInspector({
           <button
             type="button"
             onClick={() => onChangeTab('browser')}
-            className={`px-2 h-6 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition ${
-              activeTab === 'browser' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'
+            className={`px-2.5 h-6 rounded-md inline-flex items-center gap-1 whitespace-nowrap transition ${
+              activeTab === 'browser' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
             <Globe size={12} />
@@ -309,7 +309,7 @@ export default function ChangesInspector({
                           onClick={() => onToggleFile(f)}
                           className={`px-2 py-1 rounded-md border text-[11px] font-mono inline-flex items-center gap-1.5 transition ${
                             checked
-                              ? 'bg-slate-900 border-slate-900 text-white'
+                              ? 'bg-[#4268E8] border-[#4268E8] text-white'
                               : 'bg-white border-amber-200 text-slate-600 hover:border-slate-400'
                           }`}
                         >
@@ -350,7 +350,7 @@ export default function ChangesInspector({
                           type="button"
                           disabled={mergingConflict}
                           onClick={onSmartMerge}
-                          className="h-7 px-2.5 rounded-md bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-700 inline-flex items-center gap-1 disabled:opacity-60"
+                          className="h-7 px-2.5 rounded-md bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 disabled:opacity-60 transition"
                         >
                           {mergingConflict ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
                           <span>{mergingConflict ? '正在合并/智能融合…' : '自动合并 / AI 智能融合 (推荐)'}</span>
@@ -451,7 +451,7 @@ export default function ChangesInspector({
                         type="button"
                         onClick={onApprove}
                         disabled={activeFiles.length === 0}
-                        className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                        className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 shadow-xs transition"
                       >
                         <Check size={12} /> 应用补丁{multiFile && activeFiles.length < allFiles.length ? ` (${activeFiles.length})` : ''}
                       </button>

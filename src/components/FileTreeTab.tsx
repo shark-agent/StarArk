@@ -529,7 +529,7 @@ export default function FileTreeTab({ repoPath, ideName, onMentionFile, onOpenId
                     type="button"
                     disabled={saving}
                     onClick={() => void saveEdit()}
-                    className="h-6 px-2 rounded bg-slate-900 text-white text-[10.5px] inline-flex items-center gap-1 whitespace-nowrap"
+                    className="h-6 px-2 rounded bg-[#4268E8] hover:bg-[#3557D0] text-white text-[10.5px] inline-flex items-center gap-1 whitespace-nowrap transition"
                   >
                     {saving ? <Loader2 size={10} className="animate-spin" /> : <Save size={10} />}
                     保存

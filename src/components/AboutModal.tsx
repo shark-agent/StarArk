@@ -86,7 +86,7 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
 
         <div className="p-4 space-y-4">
           <div className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
-            <div className="h-10 w-10 rounded-xl bg-slate-900 text-white grid place-items-center font-bold text-sm shrink-0">
+            <div className="h-10 w-10 rounded-xl bg-[#4268E8] text-white grid place-items-center font-bold text-sm shrink-0">
               SA
             </div>
             <div className="min-w-0">
@@ -142,7 +142,7 @@ export function AboutModal({ repos, settings, threadCount, onClose, onOpenShortc
             <button
               type="button"
               onClick={copyDiagnostics}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#4268E8] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#3557D0] transition"
             >
               {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
               {copied ? '已复制诊断信息' : '复制诊断信息'}

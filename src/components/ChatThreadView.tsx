@@ -197,8 +197,8 @@ function CodeBlockCard({
   const lang = rawHeader.split(/\s+/)[0] || 'code'
 
   return (
-    <div className="my-2 rounded-lg border border-slate-800/80 bg-slate-900 overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-3 py-1 bg-slate-800/80 text-[10.5px] text-slate-300 border-b border-slate-700/70">
+    <div className="my-2 rounded-xl border border-slate-800/80 bg-[#181C24] overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#1E222B] text-[10.5px] text-slate-300 border-b border-slate-700/70">
         <span className="font-mono truncate">{detectedPath || lang}</span>
         <div className="flex items-center gap-1.5 shrink-0">
           {detectedPath && onLocateFile && (
@@ -256,44 +256,44 @@ function TraceBlock({ traces, live }: { traces: ToolTraceItem[]; live?: boolean 
   if (traces.length === 0) return null
 
   return (
-    <div className="rounded-xl border border-slate-200/90 bg-[#FBFBFC] overflow-hidden">
+    <div className="rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full px-3.5 py-2 flex items-center gap-2 text-xs text-slate-600 hover:bg-slate-100/60 transition text-left"
+        className="w-full px-3.5 py-2.5 flex items-center gap-2 text-xs text-slate-700 hover:bg-slate-50/80 transition text-left"
       >
         {live ? (
-          <Loader2 size={13} className="animate-spin text-blue-600 shrink-0" />
+          <Loader2 size={14} className="animate-spin text-[#4268E8] shrink-0" />
         ) : open ? (
-          <ChevronDown size={13} className="text-slate-400 shrink-0" />
+          <ChevronDown size={14} className="text-slate-400 shrink-0" />
         ) : (
-          <ChevronRight size={13} className="text-slate-400 shrink-0" />
+          <ChevronRight size={14} className="text-slate-400 shrink-0" />
         )}
-        <span className="font-medium text-slate-800">
-          {live ? `正在自主执行 (${traces.length} 步)…` : `已完成 ${traces.length} 步工具调用`}
+        <span className="font-semibold text-slate-900">
+          {live ? `工具执行过程（执行中 · ${traces.length} 步）` : `工具执行过程（${traces.length} 步已完成）`}
         </span>
-        <span className="text-[11px] text-slate-400 truncate">
+        <span className="text-[11px] text-slate-400 truncate flex-1">
           {traces[traces.length - 1]?.label}
         </span>
       </button>
 
       {open && (
-        <div className="px-3.5 pb-2.5 pt-1 border-t border-slate-100 space-y-1.5">
-          {traces.map((tr) => tr.worker ? <WorkerProgressCard key={tr.id} trace={tr} /> : (
-            <div key={tr.id} className="flex items-start gap-2 text-[11.5px]">
+        <div className="px-3.5 pb-3 pt-2 border-t border-slate-100 space-y-2 bg-[#FAFBFD]">
+          {traces.map((tr, idx) => tr.worker ? <WorkerProgressCard key={tr.id} trace={tr} /> : (
+            <div key={tr.id} className="flex items-start gap-2 text-[12px]">
               {tr.status === 'running' ? (
-                <Loader2 size={12} className="animate-spin text-blue-600 shrink-0 mt-0.5" />
+                <Loader2 size={13} className="animate-spin text-[#4268E8] shrink-0 mt-0.5" />
               ) : tr.status === 'error' ? (
-                <AlertCircle size={12} className="text-rose-500 shrink-0 mt-0.5" />
+                <AlertCircle size={13} className="text-rose-500 shrink-0 mt-0.5" />
               ) : tr.tool === 'sub_agent' ? (
-                <Users size={12} className="text-blue-600 shrink-0 mt-0.5" />
+                <Users size={13} className="text-[#4268E8] shrink-0 mt-0.5" />
               ) : (
-                <CheckCircle2 size={12} className="text-emerald-600 shrink-0 mt-0.5" />
+                <CheckCircle2 size={13} className="text-emerald-500 shrink-0 mt-0.5" />
               )}
-              <span className="font-medium text-slate-700 shrink-0">{tr.label}</span>
-              <span className="font-mono text-slate-500 truncate min-w-0 flex-1">{tr.detail}</span>
+              <span className="font-medium text-slate-800 shrink-0">{idx + 1}. {tr.label}</span>
+              <span className="font-mono text-[11px] text-slate-500 truncate min-w-0 flex-1">{tr.detail}</span>
               {tr.durationMs !== undefined && (
-                <span className="text-[10px] font-mono text-slate-400 shrink-0">{tr.durationMs}ms</span>
+                <span className="text-[10.5px] font-mono text-emerald-600 shrink-0">{(tr.durationMs / 1000).toFixed(1)} s</span>
               )}
             </div>
           ))}
@@ -798,7 +798,7 @@ export default function ChatThreadView({
               </div>
               <button
                 onClick={onOpenOnboarding}
-                className="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 inline-flex items-center gap-1.5"
+                className="h-9 px-4 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1.5 shadow-sm transition"
               >
                 <FolderPlus size={14} /> 选择本地项目文件夹
               </button>
@@ -806,17 +806,15 @@ export default function ChatThreadView({
           </div>
         ) : thread.messages.length === 0 ? (
           <div className="max-w-[680px] min-h-full mx-auto flex flex-col justify-center py-6 space-y-6 fade-up">
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-slate-900 text-white grid place-items-center shadow-sm shrink-0">
-                  <Terminal size={17} strokeWidth={2.2} />
-                </div>
-                <div>
-                  <h2 className="text-[21px] font-bold text-slate-950 tracking-tight leading-snug">今天想在 {repo.name} 里做什么？</h2>
-                  <p className="text-[12.5px] text-slate-600 mt-0.5">
-                    输入需求或报错，支持 <kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">@</kbd> 引用文件、<kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">/</kbd> 套用技能模板
-                  </p>
-                </div>
+            <div className="space-y-3 text-center">
+              <div className="w-11 h-11 rounded-2xl bg-[#EEF2FF] text-[#4268E8] grid place-items-center mx-auto shadow-xs">
+                <Sparkles size={22} strokeWidth={2.2} />
+              </div>
+              <div>
+                <h2 className="text-[22px] font-bold text-slate-900 tracking-tight leading-snug">今天想在 {repo.name} 里完成什么？</h2>
+                <p className="text-[12.5px] text-slate-500 mt-1">
+                  用自然语言描述你的任务，StarArk 将为你规划、执行并交付结果 · 支持 <kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">@</kbd> 引用文件、<kbd className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 font-mono text-[11px] font-semibold text-slate-700">/</kbd> 使用技能
+                </p>
               </div>
             </div>
 
@@ -854,7 +852,7 @@ export default function ChatThreadView({
               const findHit = Boolean(chatFindQuery.trim() && (m.content || m.error || '').toLowerCase().includes(chatFindQuery.trim().toLowerCase()))
               return m.role === 'user' ? (
                 <div key={m.id} data-msg-id={m.id} className={`flex flex-col items-end gap-1 fade-up group ${findHit ? 'ring-2 ring-amber-300 rounded-2xl p-1 -m-1' : ''}`}>
-                  <div className="max-w-[94%] sm:max-w-[85%] rounded-2xl border border-slate-200 bg-[#F7F8FA] px-4 py-3 space-y-2">
+                  <div className="max-w-[94%] sm:max-w-[85%] rounded-2xl border border-[#C7D2FE]/70 bg-[#EEF2FF]/75 px-4 py-3 space-y-2">
                     {(m.skillName || (m.mentionedFiles && m.mentionedFiles.length > 0)) && (
                       <div className="flex flex-wrap gap-1.5">
                         {m.skillName && (
@@ -966,7 +964,7 @@ export default function ChatThreadView({
                       <button
                         type="button"
                         onClick={onOpenReview ?? onToggleInspector}
-                        className="ml-1 px-2 py-0.5 rounded bg-slate-900 text-white text-[10.5px] font-medium hover:bg-slate-700"
+                        className="ml-1 px-2.5 py-0.5 rounded-md bg-[#4268E8] text-white text-[10.5px] font-medium hover:bg-[#3557D0] transition"
                       >
                         Review →
                       </button>
@@ -1138,7 +1136,7 @@ export default function ChatThreadView({
                       setAlignCustom('')
                       onResolveAlignment(txt, true)
                     }}
-                    className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                    className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition"
                   >
                     <Check size={12} /> 确认 To-Do，开始动手
                   </button>
@@ -1171,7 +1169,7 @@ export default function ChatThreadView({
                   <button
                     type="button"
                     onClick={onResumeCheckpoint}
-                    className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700"
+                    className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] transition"
                   >
                     从断点继续执行 →
                   </button>
@@ -1203,7 +1201,7 @@ export default function ChatThreadView({
                   <button
                     type="button"
                     onClick={() => onResolveCommand(true)}
-                    className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700"
+                    className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] transition"
                   >
                     允许执行并继续
                   </button>
@@ -1252,7 +1250,7 @@ export default function ChatThreadView({
                         setTermPreview(null)
                         textareaRef.current?.focus()
                       }}
-                      className="h-7 px-3 rounded-md bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-700"
+                      className="h-7 px-3 rounded-md bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] transition"
                     >
                       采纳并填入输入框
                     </button>
@@ -1348,7 +1346,7 @@ export default function ChatThreadView({
                     className={`h-6 px-2 rounded text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition ${
                       inspectorOpen
                         ? 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        : 'bg-slate-900 text-white hover:bg-slate-700'
+                        : 'bg-[#4268E8] text-white hover:bg-[#3557D0]'
                     }`}
                   >
                     <span>{inspectorOpen ? '收起' : 'Review →'}</span>
@@ -1436,7 +1434,7 @@ export default function ChatThreadView({
                     <button
                       type="button"
                       onClick={() => { onHandoverNewThread(); setCtxMenuOpen(false) }}
-                      className="h-7 px-2.5 rounded-md bg-slate-900 text-white hover:bg-slate-700"
+                      className="h-7 px-2.5 rounded-md bg-[#4268E8] text-white hover:bg-[#3557D0] transition"
                     >
                       携带摘要开新对话 →
                     </button>
@@ -1789,7 +1787,7 @@ export default function ChatThreadView({
                                         setModelMenuOpen(false)
                                       }}
                                       className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left font-mono text-[11px] transition ${
-                                        active ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                                        active ? 'bg-[#EEF2FF] text-[#4268E8] font-medium' : 'text-slate-700 hover:bg-slate-100'
                                       }`}
                                     >
                                       <span className="truncate">{m}</span>
@@ -1872,7 +1870,7 @@ export default function ChatThreadView({
                     type="button"
                     disabled={!repo || !modelReady || (!input.trim() && attachedImages.length === 0)}
                     onClick={submit}
-                    className="h-8 px-3.5 rounded-xl bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed transition"
                   >
                     <ArrowUp size={13} /> 发送
                   </button>

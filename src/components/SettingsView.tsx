@@ -281,7 +281,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                 setJustSaved(true)
                 window.setTimeout(() => setJustSaved(false), 1800)
               }}
-              className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 flex items-center gap-1"
+              className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] flex items-center gap-1 shadow-xs transition"
             >
               <Check size={13} /> 保存配置
             </button>
@@ -298,7 +298,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                   key={t.id}
                   onClick={() => setTab(t.id)}
                   className={`whitespace-nowrap shrink-0 md:w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition text-left ${
-                    active ? 'bg-slate-900 text-white font-medium' : 'text-slate-600 hover:bg-slate-100'
+                    active ? 'bg-[#EEF2FF] text-[#4268E8] font-semibold' : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
                   <Ic size={15} /> {t.label}
@@ -526,7 +526,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                       <h2 className="text-sm font-semibold text-slate-900">供应商与模型库管理</h2>
                       <p className="text-xs text-slate-500 mt-0.5">点击左侧任意供应商配置 API Key、Base URL 与该供应商下的可用模型</p>
                     </div>
-                    <button onClick={() => { setAddingProvider((v) => !v); setProviderErr('') }} className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                    <button onClick={() => { setAddingProvider((v) => !v); setProviderErr('') }} className="h-8 px-3 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition">
                       <Plus size={13} className="shrink-0" /> 新增供应商
                     </button>
                   </div>
@@ -553,7 +553,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                       <div className="flex justify-end gap-2">
                         <button onClick={() => setAddingProvider(false)} className="h-8 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-600">取消</button>
                         <button onClick={() => createCustomProvider(false)} className="h-8 px-3 rounded-md border border-slate-200 bg-white text-xs text-slate-700 hover:bg-slate-100">仅保存</button>
-                        <button onClick={() => createCustomProvider(true)} className="h-8 px-3.5 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-700">保存并拉取模型</button>
+                        <button onClick={() => createCustomProvider(true)} className="h-8 px-3.5 rounded-md bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] transition">保存并拉取模型</button>
                       </div>
                     </div>
                   )}
@@ -567,7 +567,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                             key={p.id}
                             onClick={() => { setSelectedPid(p.id); setNewModelId(''); setModelErr('') }}
                             className={`shrink-0 lg:shrink lg:w-full text-left px-3 py-2 rounded-lg border transition flex items-center justify-between gap-2 ${
-                              sel ? 'bg-white border-slate-900 shadow-sm' : 'border-transparent hover:bg-slate-100/80'
+                              sel ? 'bg-white border-[#4268E8] ring-1 ring-[#4268E8]/20 shadow-sm' : 'border-transparent hover:bg-slate-100/80'
                             }`}
                           >
                             <div className="min-w-0">
@@ -773,7 +773,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                     <h2 className="text-sm font-semibold text-slate-900">已连接本地仓库 ({repos.length})</h2>
                     <p className="text-xs text-slate-500 mt-0.5">常驻代理通过文件监听器与 Git Hook 获取本地变更</p>
                   </div>
-                  <button onClick={onOpenOnboarding} className="h-8 px-3 rounded-lg bg-slate-900 text-white text-xs flex items-center gap-1 hover:bg-slate-700">
+                  <button onClick={onOpenOnboarding} className="h-8 px-3 rounded-lg bg-[#4268E8] text-white text-xs font-medium flex items-center gap-1 hover:bg-[#3557D0] transition">
                     <FolderPlus size={13} /> 添加仓库
                   </button>
                 </div>
@@ -841,7 +841,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                     { k: 'L2', name: 'L2 受控写入', desc: '可跑测，写入工作区需确认' },
                     { k: 'L3', name: 'L3 分支自动提交', desc: '单测过即 commit，Push 需确认' },
                   ] as { k: SecurityLevel; name: string; desc: string }[]).map((lv) => (
-                    <button key={lv.k} onClick={() => onChange({ securityLevel: lv.k })} className={`p-3 rounded-xl border text-left transition ${settings.securityLevel === lv.k ? 'border-slate-900 bg-slate-50 shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
+                    <button key={lv.k} onClick={() => onChange({ securityLevel: lv.k })} className={`p-3 rounded-xl border text-left transition ${settings.securityLevel === lv.k ? 'border-[#4268E8] bg-[#EEF2FF]/60 shadow-sm' : 'border-slate-200 hover:border-slate-300'}`}>
                       <div className="text-xs font-semibold text-slate-900">{lv.name}</div>
                       <div className="text-[11px] text-slate-500 mt-1">{lv.desc}</div>
                     </button>
@@ -915,7 +915,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               }
                               className="w-full text-left rounded-lg border border-slate-200 bg-[#FBFBFC] hover:bg-slate-50 px-3 py-2 flex items-start gap-2.5"
                             >
-                              <span className={`mt-0.5 w-4 h-4 rounded grid place-items-center border shrink-0 ${checked ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-300'}`}>
+                              <span className={`mt-0.5 w-4 h-4 rounded grid place-items-center border shrink-0 ${checked ? 'bg-[#4268E8] border-[#4268E8] text-white' : 'bg-white border-slate-300'}`}>
                                 {checked && <Check size={10} strokeWidth={3.5} />}
                               </span>
                               <div className="min-w-0 flex-1">
@@ -941,7 +941,7 @@ export default function SettingsView({ settings, skills = [], savedAt, onSaveNow
                               setRuleSweepNote(`✓ 已清理 ${activeFindingIds.length} 条冗余规则`)
                               window.setTimeout(() => setRuleSweepNote(''), 3000)
                             }}
-                            className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 disabled:opacity-50"
+                            className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] disabled:opacity-50 transition"
                           >
                             一键大扫除（清理 {activeFindingIds.length} 条）
                           </button>

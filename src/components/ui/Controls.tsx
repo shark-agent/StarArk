@@ -57,7 +57,7 @@ export function SelectMenu({
         type="button"
         onClick={() => setOpen((v) => !v)}
         className={`w-full min-w-0 h-9 px-3 rounded-lg border bg-white text-xs flex items-center justify-between gap-2 transition ${
-          open ? 'border-slate-900 ring-2 ring-slate-200' : 'border-slate-200 hover:border-slate-300'
+          open ? 'border-[#4268E8] ring-2 ring-[#4268E8]/15' : 'border-slate-200 hover:border-slate-300'
         } ${current ? 'text-slate-800' : 'text-slate-400'}`}
       >
         <span className="truncate">{current ? current.label : placeholder}</span>
@@ -93,13 +93,13 @@ export function SelectMenu({
                       if (!selectedValues) setOpen(false)
                     }}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
-                      active ? 'bg-slate-100 text-slate-900 font-medium' : 'text-slate-700 hover:bg-slate-50'
+                      active ? 'bg-[#EEF2FF] text-[#4268E8] font-medium' : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     <span className="truncate font-mono">{opt.label}</span>
                     <span className="flex items-center gap-1.5 shrink-0">
                       {opt.hint && <span className="text-[10px] text-slate-400">{opt.hint}</span>}
-                      {active && <Check size={13} className="text-slate-900 shrink-0" />}
+                      {active && <Check size={13} className="text-[#4268E8] shrink-0" />}
                     </span>
                   </button>
                 )
@@ -120,7 +120,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       aria-label={label}
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`w-9 h-5 rounded-full relative shrink-0 transition ${checked ? 'bg-slate-900' : 'bg-slate-300'}`}
+      className={`w-9 h-5 rounded-full relative shrink-0 transition ${checked ? 'bg-emerald-500' : 'bg-slate-300'}`}
     >
       <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-all ${checked ? 'left-[18px]' : 'left-0.5'}`} />
     </button>
@@ -135,7 +135,7 @@ export function CheckBox({ checked, onChange }: { checked: boolean; onChange: (v
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       className={`w-4 h-4 rounded grid place-items-center border shrink-0 transition ${
-        checked ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-300 hover:border-slate-400'
+        checked ? 'bg-[#4268E8] border-[#4268E8] text-white' : 'bg-white border-slate-300 hover:border-slate-400'
       }`}
     >
       {checked && <Check size={11} strokeWidth={3.5} />}

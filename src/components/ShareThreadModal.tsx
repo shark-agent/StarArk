@@ -74,7 +74,7 @@ export default function ShareThreadModal({ thread, onClose }: Props) {
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="h-8 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 inline-flex items-center gap-1.5"
+            className="h-8 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] inline-flex items-center gap-1.5 transition"
           >
             {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
             <span>{copied ? '已复制到剪贴板' : '复制 Markdown 分享内容'}</span>

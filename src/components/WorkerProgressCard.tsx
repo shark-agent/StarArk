@@ -13,12 +13,14 @@ export default function WorkerProgressCard({ trace }: { trace: ToolTraceItem }) 
   }, [active])
   const elapsed = trace.durationMs ?? (worker.startedAt ? Math.max(0, now - worker.startedAt) : 0)
   return (
-    <article className="rounded-lg border border-slate-200 bg-white p-3 text-xs space-y-2" aria-label={trace.label}>
-      <div className="flex justify-between gap-2">
-        <strong>{trace.label}</strong>
-        <span role="status">{labels[worker.state]} · {(elapsed / 1000).toFixed(1)}s · 尝试 {worker.attempt}</span>
+    <article className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]" aria-label={trace.label}>
+      <div className="flex justify-between gap-2 items-center">
+        <strong className="text-slate-900">{trace.label}</strong>
+        <span role="status" className={`px-2 py-0.5 rounded-full text-[10.5px] font-medium ${active ? 'bg-[#EEF2FF] text-[#4268E8]' : worker.state === 'failed' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
+          {labels[worker.state]} · {(elapsed / 1000).toFixed(1)}s · 尝试 {worker.attempt}
+        </span>
       </div>
-      <progress className="w-full h-2 accent-blue-600" value={worker.progress} max={100} aria-label="子任务进度" />
+      <progress className="w-full h-1.5 accent-[#4268E8] rounded-full" value={worker.progress} max={100} aria-label="子任务进度" />
       <div className="text-slate-500 break-all">{worker.progress}% · 范围：{worker.scope.join(', ')}</div>
       {worker.summary && <p className="whitespace-pre-wrap text-slate-700">{worker.summary}</p>}
       {worker.error && <p className="whitespace-pre-wrap text-rose-600">{worker.error}</p>}

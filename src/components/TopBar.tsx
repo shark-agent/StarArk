@@ -18,7 +18,7 @@ import {
   Menu,
   Minus,
   Square,
-  Terminal,
+  Sparkles,
   X,
 } from 'lucide-react'
 import type { AgentThread, RepoItem, Skill, ViewMode } from '../types/agent'
@@ -212,12 +212,12 @@ export default function TopBar({
   const firstAct = quickActions[0]?.act ?? threadCmds[0]?.act ?? skillCmds[0]?.act ?? navCmds[0]?.act
 
   return (
-    <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-[0_1px_0_rgba(15,23,42,0.03)] relative z-30">
+    <header className="shrink-0 bg-white border-b border-slate-200/90 relative z-30">
       <div
         data-tauri-drag-region
         onMouseDown={handleTopBarMouseDown}
         onDoubleClick={handleTopBarDoubleClick}
-        className="h-11 flex items-center px-3 sm:px-4 gap-2 relative select-none"
+        className="h-12 flex items-center px-3 sm:px-4 gap-2.5 relative select-none"
       >
         <div data-tauri-drag-region className="flex items-center gap-2 min-w-0 flex-1">
           {isTauriEnv && isMacOs && (
@@ -253,10 +253,10 @@ export default function TopBar({
 
           <div className="flex items-center gap-2 text-[13px] min-w-0 text-slate-500">
             <button onClick={() => onNavigate('chat')} className="inline-flex items-center gap-1.5 hover:text-slate-950 transition shrink-0 font-bold text-slate-900 tracking-tight">
-              <span className="w-5 h-5 rounded-md bg-slate-900 text-white grid place-items-center shrink-0 shadow-2xs">
-                <Terminal size={11} strokeWidth={2.4} />
+              <span className="w-6 h-6 rounded-lg bg-[#EEF2FF] text-[#4268E8] grid place-items-center shrink-0">
+                <Sparkles size={14} strokeWidth={2.4} />
               </span>
-              <span>StarArk</span>
+              <span className="text-[14px]">StarArk</span>
             </button>
             <span className="text-slate-300 shrink-0">/</span>
             {view === 'settings' && <span className="text-slate-900 font-semibold truncate">设置中心</span>}
@@ -264,7 +264,7 @@ export default function TopBar({
             {view === 'chat' && activeThread && (
               <>
                 <span className="text-slate-800 font-semibold truncate max-w-[160px] lg:max-w-[240px]">
-                  {activeThread.title || '新对话'}
+                  {activeThread.repoName ? `${activeThread.repoName}${activeThread.branch ? ` / ${activeThread.branch}` : ''}` : (activeThread.title || '新对话')}
                 </span>
                 {(status === 'running' || activeThread.files.length > 0) && <StatusBadge status={status} />}
               </>
@@ -274,11 +274,11 @@ export default function TopBar({
 
         <button
           onClick={() => setOpen(true)}
-          className="hidden sm:flex w-[220px] md:w-[300px] lg:w-[340px] shrink-0 h-7 px-2.5 rounded-lg bg-[#F7F8FA] hover:bg-white border border-slate-200/90 shadow-[0_1px_2px_rgba(15,23,42,0.03)] items-center justify-center gap-1.5 text-[11px] text-slate-500 transition"
+          className="hidden sm:flex w-[240px] md:w-[320px] lg:w-[380px] shrink-0 h-8 px-3 rounded-lg bg-[#F6F7F9] hover:bg-slate-100/90 border border-slate-200/90 items-center justify-center gap-2 text-[12px] text-slate-500 transition"
         >
-          <Search size={11} className="shrink-0" />
+          <Search size={13} className="shrink-0 text-slate-400" />
+          <span className="truncate">搜索命令、文件、对话或技能</span>
           <KbdK />
-          <span className="truncate">搜索对话、项目或指令...</span>
         </button>
 
         <div data-tauri-drag-region className="flex items-center justify-end gap-2 flex-1 min-w-0 shrink-0">
@@ -294,22 +294,33 @@ export default function TopBar({
             <Tooltip content={`项目 ${activeRepo.name} (${activeRepo.status}) · 点击切换保存即检`}>
               <button
                 onClick={onToggleWatch}
-                className={`hidden md:inline-flex items-center gap-1.5 h-6 px-2 rounded-full border text-[11px] whitespace-nowrap shrink-0 transition ${
+                className={`hidden md:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border text-[11.5px] whitespace-nowrap shrink-0 transition ${
                   watchActive
-                    ? 'border-blue-300 text-blue-700 bg-blue-50'
+                    ? 'border-[#C7D2FE] text-[#4268E8] bg-[#EEF2FF]'
                     : 'border-slate-200 text-slate-600 bg-white hover:bg-slate-50'
                 }`}
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${watchActive ? 'bg-blue-600 breathe' : 'bg-emerald-500'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${watchActive ? 'bg-[#4268E8] breathe' : 'bg-emerald-500'}`} />
                 <span>{watchActive ? '保存即检：开' : '监听中'}</span>
               </button>
             </Tooltip>
           )}
 
           <Tooltip content="通知与审计追踪">
-            <button onClick={onOpenNotify} aria-label="通知与审计" className="relative p-1.5 rounded-md hover:bg-slate-100 text-slate-500 shrink-0">
-              <Bell size={15} />
+            <button onClick={onOpenNotify} aria-label="通知与审计" className="relative p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 shrink-0 transition">
+              <Bell size={16} />
               {unreadCount > 0 && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-rose-500 ring-2 ring-white" />}
+            </button>
+          </Tooltip>
+
+          <Tooltip content="设置中心">
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              aria-label="开发者工作区"
+              className="w-7 h-7 rounded-full bg-[#4268E8] hover:bg-[#3557D0] text-white text-[11.5px] font-semibold grid place-items-center shrink-0 transition"
+            >
+              S
             </button>
           </Tooltip>
 

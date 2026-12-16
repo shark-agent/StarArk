@@ -13,7 +13,6 @@ import {
   List,
   Loader2,
   MessageSquare,
-  MessageSquarePlus,
   MoreHorizontal,
   Package,
   Pencil,
@@ -88,6 +87,7 @@ export default function ThreadSidebar({
   onOpenAbout,
 }: Props) {
   const [filter, setFilter] = useState<'all' | 'running' | 'pending' | 'archived'>('all')
+  const [threadQuery, setThreadQuery] = useState('')
   const [groupByRepo, setGroupByRepo] = useState<boolean>(true)
   const [collapsedRepos, setCollapsedRepos] = useState<Record<string, boolean>>({})
   const [skillsExpanded, setSkillsExpanded] = useState(false)
@@ -116,6 +116,7 @@ export default function ThreadSidebar({
   const runningCount = runningThreadIds.filter((id) => activeThreads.some((t) => t.id === id)).length
   const pendingCount = activeThreads.filter((t) => !runningThreadIds.includes(t.id) && !t.applied && t.files.length > 0).length
 
+  const tq = threadQuery.trim().toLowerCase()
   const visibleThreads = (filter === 'archived'
     ? archivedThreads
     : activeThreads.filter((t) => {
@@ -124,6 +125,7 @@ export default function ThreadSidebar({
         return true
       })
   )
+    .filter((t) => !tq || (t.title || '').toLowerCase().includes(tq) || (t.repoName || '').toLowerCase().includes(tq))
     .slice()
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
 
@@ -148,8 +150,8 @@ export default function ThreadSidebar({
         data-thread-id={t.id}
         className={`group relative rounded-lg transition ${
           active
-            ? 'bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/90'
-            : 'hover:bg-white/75'
+            ? 'bg-[#EEF2FF] text-[#4268E8] ring-1 ring-[#C7D2FE]/80'
+            : 'hover:bg-slate-100/80'
         }`}
       >
         {renamingId === t.id ? (
@@ -172,17 +174,17 @@ export default function ThreadSidebar({
             className="w-full text-left px-2 py-1.5 flex items-center gap-1.5 min-w-0"
           >
             {isRunning ? (
-              <Loader2 size={13} className="animate-spin text-blue-600 shrink-0" />
+              <Loader2 size={13} className="animate-spin text-[#4268E8] shrink-0" />
             ) : t.pinned ? (
-              <Pin size={12} className="text-blue-600 shrink-0" />
+              <Pin size={12} className="text-[#4268E8] shrink-0" />
             ) : isPending ? (
               <FileDiff size={13} className="text-amber-600 shrink-0" />
             ) : isApplied ? (
-              <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
+              <CheckCircle2 size={13} className="text-emerald-500 shrink-0" />
             ) : (
-              <MessageSquare size={13} className={active ? 'text-slate-700 shrink-0' : 'text-slate-400 shrink-0'} />
+              <MessageSquare size={13} className={active ? 'text-[#4268E8] shrink-0' : 'text-slate-400 shrink-0'} />
             )}
-            <span className={`text-[12.5px] truncate flex-1 min-w-0 ${active ? 'font-semibold text-slate-950' : 'font-medium text-slate-800'}`}>
+            <span className={`text-[12.5px] truncate flex-1 min-w-0 ${active ? 'font-semibold text-[#4268E8]' : 'font-medium text-slate-700'}`}>
               {t.title || '新对话'}
             </span>
             {!hideRepoName && t.repoName && (
@@ -345,7 +347,7 @@ export default function ThreadSidebar({
             : sidebarWidth
               ? 'hidden md:flex md:relative'
               : 'hidden md:flex md:relative md:w-[228px] lg:w-[244px]'
-      } shrink-0 border-r border-slate-200/90 bg-[#F4F5F7] flex-col`}
+      } shrink-0 border-r border-slate-200/90 bg-white flex-col`}
     >
       {!mobileOpen && !collapsed && (
         <div
@@ -362,13 +364,13 @@ export default function ThreadSidebar({
           className="hidden md:block absolute inset-y-0 -right-1 w-2 cursor-col-resize z-30 hover:bg-blue-500/30 transition-colors"
         />
       )}
-      <div className="px-3 pt-3 pb-2 space-y-2.5">
+      <div className="px-3 pt-3 pb-2 space-y-2">
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => { onNewThread(); onCloseMobile?.() }}
-            className="flex-1 h-9 px-3 rounded-xl bg-slate-900 text-white text-[13px] font-medium hover:bg-slate-800 flex items-center justify-center gap-2 shadow-sm transition"
+            className="flex-1 h-9 px-3 rounded-lg bg-[#4268E8] text-white text-[13px] font-medium hover:bg-[#3557D0] flex items-center justify-center gap-2 shadow-sm transition"
           >
-            <MessageSquarePlus size={14} />
+            <Plus size={15} />
             <span>新建对话</span>
           </button>
           {mobileOpen && onCloseMobile && (
@@ -383,7 +385,29 @@ export default function ThreadSidebar({
           )}
         </div>
 
-        <div className="grid grid-cols-4 rounded-lg border border-slate-200/80 bg-slate-200/70 p-0.5 text-[11.5px] font-medium">
+        <div className="relative flex items-center">
+          <Search size={13} className="absolute left-2.5 text-slate-400 pointer-events-none" />
+          <input
+            value={threadQuery}
+            onChange={(e) => setThreadQuery(e.target.value)}
+            placeholder="搜索项目或任务"
+            className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-200 bg-[#F6F7F9] focus:bg-white focus:border-[#4268E8] text-[12px] text-slate-700 placeholder:text-slate-400 outline-none transition"
+          />
+          {threadQuery ? (
+            <button
+              type="button"
+              onClick={() => setThreadQuery('')}
+              aria-label="清空搜索"
+              className="absolute right-2 text-slate-400 hover:text-slate-600"
+            >
+              <X size={12} />
+            </button>
+          ) : (
+            <span className="absolute right-2.5 text-[10px] text-slate-400 font-mono pointer-events-none">⌘F</span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-4 rounded-lg border border-slate-200/80 bg-[#F6F7F9] p-0.5 text-[11px] font-medium">
           <button
             onClick={() => setFilter('all')}
             className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'all' ? 'bg-white text-slate-900 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
@@ -392,13 +416,13 @@ export default function ThreadSidebar({
           </button>
           <button
             onClick={() => setFilter('running')}
-            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'running' ? 'bg-white text-blue-700 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'running' ? 'bg-white text-[#4268E8] font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
           >
             运行{runningCount > 0 ? ` ${runningCount}` : ''}
           </button>
           <button
             onClick={() => setFilter('pending')}
-            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'pending' ? 'bg-white text-amber-800 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+            className={`h-6 rounded-md transition whitespace-nowrap ${filter === 'pending' ? 'bg-white text-amber-700 font-semibold shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
           >
             待改{pendingCount > 0 ? ` ${pendingCount}` : ''}
           </button>
@@ -584,12 +608,12 @@ export default function ThreadSidebar({
                     <button
                       key={s.id}
                       onClick={() => { onSelectSkill(s.id); onCloseMobile?.() }}
-                      className={`w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-md transition ${
-                        active ? 'bg-white shadow-sm ring-1 ring-slate-200' : 'hover:bg-slate-200/50'
+                      className={`w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-lg transition ${
+                        active ? 'bg-[#EEF2FF] text-[#4268E8] ring-1 ring-[#C7D2FE]/80' : 'hover:bg-slate-100/80'
                       }`}
                     >
-                      <Ic size={14} className={active ? 'text-slate-900 shrink-0' : 'text-slate-500 shrink-0'} />
-                      <span className="text-[12.5px] font-medium text-slate-800 truncate flex-1">{s.name}</span>
+                      <Ic size={14} className={active ? 'text-[#4268E8] shrink-0' : 'text-slate-500 shrink-0'} />
+                      <span className={`text-[12.5px] font-medium truncate flex-1 ${active ? 'text-[#4268E8]' : 'text-slate-700'}`}>{s.name}</span>
                       {!s.enabled && <span className="text-[9px] text-slate-400 border border-slate-200 rounded px-1">停用</span>}
                     </button>
                   )
@@ -600,43 +624,33 @@ export default function ThreadSidebar({
         </div>
       </div>
 
-      <div className="h-11 shrink-0 border-t border-slate-200/90 px-2.5 flex items-center justify-between gap-1 bg-[#F4F5F7]">
+      <div className="shrink-0 border-t border-slate-200/80 px-2.5 py-2 space-y-0.5 bg-white">
         <button
           type="button"
-          onClick={() => { onOpenSettings(); onCloseMobile?.() }}
-          className={`flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1 rounded-lg text-left transition ${view === 'settings' ? 'bg-white shadow-sm' : 'hover:bg-slate-200/60'}`}
+          onClick={() => { onOpenOnboarding(); onCloseMobile?.() }}
+          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 transition text-left"
         >
-          <span className="w-6 h-6 rounded-full bg-gradient-to-br from-slate-700 to-slate-900 text-white text-[11px] font-semibold grid place-items-center shrink-0">张</span>
-          <span className="text-[12.5px] font-semibold text-slate-800 truncate">开发者工作区</span>
+          <FolderPlus size={14} className="text-slate-500 shrink-0" />
+          <span className="truncate">接入本地项目</span>
         </button>
-        <div className="flex items-center gap-0.5 shrink-0">
-          <Tooltip content="模型与安全设置" side="top" shortcut="Ctrl+,">
-            <button
-              type="button"
-              onClick={() => { onOpenSettings(); onCloseMobile?.() }}
-              aria-label="模型与安全设置"
-              className={`p-1.5 rounded-md hover:bg-slate-200/60 ${view === 'settings' ? 'text-slate-900 bg-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
-            >
-              <Settings size={14} />
-            </button>
-          </Tooltip>
-          <Tooltip content="接入本地项目" side="top">
-            <button
-              type="button"
-              onClick={() => { onOpenOnboarding(); onCloseMobile?.() }}
-              aria-label="接入本地项目"
-              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/60"
-            >
-              <FolderPlus size={14} />
-            </button>
-          </Tooltip>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => { onOpenSettings(); onCloseMobile?.() }}
+            className={`flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 rounded-lg text-[12.5px] font-medium transition text-left ${
+              view === 'settings' ? 'bg-[#EEF2FF] text-[#4268E8]' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+            }`}
+          >
+            <Settings size={14} className={view === 'settings' ? 'text-[#4268E8] shrink-0' : 'text-slate-500 shrink-0'} />
+            <span className="truncate">设置中心</span>
+          </button>
           {onOpenAbout && (
             <Tooltip content="关于 StarArk" side="top">
               <button
                 type="button"
                 onClick={() => { onOpenAbout(); onCloseMobile?.() }}
                 aria-label="关于 StarArk"
-                className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/60"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100/80 shrink-0 transition"
               >
                 <Info size={14} />
               </button>

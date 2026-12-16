@@ -285,7 +285,7 @@ export default function DiffViewer({
               onClick={() => onSelectVariant(idx)}
               className={`px-2.5 h-7 rounded-md text-xs font-medium transition whitespace-nowrap ${
                 idx === activeVariantIdx
-                  ? 'bg-blue-600 text-white shadow-sm'
+                  ? 'bg-[#4268E8] text-white shadow-sm'
                   : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
               }`}
             >
@@ -302,11 +302,11 @@ export default function DiffViewer({
               key={f.file}
               onClick={() => setFileIdx(i)}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono transition shrink-0 ${
-                i === fileIdx ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                i === fileIdx ? 'bg-[#EEF2FF] text-[#4268E8] font-semibold ring-1 ring-[#C7D2FE]' : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
               }`}
             >
               <span>{f.file}</span>
-              <span className={`text-[10px] px-1 rounded ${i === fileIdx ? 'bg-white/15 text-slate-200' : 'text-slate-400'}`}>{f.badge}</span>
+              <span className={`text-[10px] px-1 rounded ${i === fileIdx ? 'bg-white text-[#4268E8]' : 'text-slate-400'}`}>{f.badge}</span>
             </button>
           ))}
         </div>
@@ -328,7 +328,7 @@ export default function DiffViewer({
               key={t}
               onClick={() => setTab(t)}
               className={`mr-5 pb-2 text-xs -mb-px border-b-2 transition whitespace-nowrap ${
-                tab === t ? 'border-slate-900 text-slate-900 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-700'
+                tab === t ? 'border-[#4268E8] text-[#4268E8] font-semibold' : 'border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
               {t}

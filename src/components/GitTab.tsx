@@ -268,7 +268,7 @@ export default function GitTab({ repoPath, worktreePath, settings, onNotice }: P
                 type="button"
                 disabled={committing || !commitMsg.trim()}
                 onClick={() => void handleCommit()}
-                className="h-7 px-2.5 rounded-md bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800 inline-flex items-center gap-1 shrink-0 disabled:opacity-40"
+                className="h-7 px-2.5 rounded-md bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] inline-flex items-center gap-1 shrink-0 disabled:opacity-40 transition"
               >
                 {committing ? <Loader2 size={11} className="animate-spin" /> : <GitCommitHorizontal size={11} />}
                 <span>{(statusData?.staged.length ?? 0) > 0 ? '提交' : '暂存并提交'}</span>

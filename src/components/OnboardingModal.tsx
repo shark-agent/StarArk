@@ -201,7 +201,7 @@ export default function OnboardingModal({ open, onClose, onComplete, defaultLeve
                     type="button"
                     onClick={() => void browseFolder()}
                     disabled={picking}
-                    className="h-9 px-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
+                    className="h-9 px-3.5 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 transition"
                   >
                     {picking ? <Loader2 size={13} className="animate-spin" /> : <FolderOpen size={13} />}
                     {picking ? '等待选择…' : '选择文件夹…'}
@@ -252,7 +252,7 @@ export default function OnboardingModal({ open, onClose, onComplete, defaultLeve
                           type="button"
                           onClick={() => void handleSetupGit()}
                           disabled={settingUpGit}
-                          className="h-7 px-3 rounded-md bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-700 whitespace-nowrap shrink-0 disabled:opacity-60"
+                          className="h-7 px-3 rounded-md bg-[#4268E8] text-white text-[11px] font-medium hover:bg-[#3557D0] whitespace-nowrap shrink-0 disabled:opacity-60 transition"
                         >
                           {settingUpGit ? '执行中…' : !inspectRes.hasGit ? '一键 git init' : '补全 Git 配置'}
                         </button>
@@ -282,8 +282,8 @@ export default function OnboardingModal({ open, onClose, onComplete, defaultLeve
                 { id: 'pr', name: 'PR 审查助手', desc: '变更提交后扫描并发竞态、内存泄漏与边界空值' },
                 { id: 'deps', name: '依赖与重构', desc: '跟踪 CVE 安全漏洞与废弃 API，生成多文件安全迁移方案' },
               ].map((a) => (
-                <button key={a.id} onClick={() => setSelectedAgents((s) => ({ ...s, [a.id]: !s[a.id] }))} className={`w-full text-left p-3.5 rounded-xl border flex items-start gap-3 transition ${selectedAgents[a.id] ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-white'}`}>
-                  <span className={`mt-0.5 w-4 h-4 rounded grid place-items-center border ${selectedAgents[a.id] ? 'bg-slate-900 border-slate-900 text-white' : 'border-slate-300 bg-white'}`}>
+                <button key={a.id} onClick={() => setSelectedAgents((s) => ({ ...s, [a.id]: !s[a.id] }))} className={`w-full text-left p-3.5 rounded-xl border flex items-start gap-3 transition ${selectedAgents[a.id] ? 'border-[#4268E8] bg-[#EEF2FF]/60' : 'border-slate-200 bg-white'}`}>
+                  <span className={`mt-0.5 w-4 h-4 rounded grid place-items-center border ${selectedAgents[a.id] ? 'bg-[#4268E8] border-[#4268E8] text-white' : 'border-slate-300 bg-white'}`}>
                     {selectedAgents[a.id] && <Check size={11} strokeWidth={3} />}
                   </span>
                   <div>
@@ -308,7 +308,7 @@ export default function OnboardingModal({ open, onClose, onComplete, defaultLeve
                 { k: 'L2' as const, title: 'L2 标准模式（受控自动 · 推荐）', desc: '允许在隔离环境自动跑测，写入工作区前进入待确认列表。' },
                 { k: 'L3' as const, title: 'L3 高效模式（分支自动提交）', desc: '单测全部通过时自动 commit 到代理分支，仅 Push / 合并主干需人工确认。' },
               ].map((opt) => (
-                <button key={opt.k} onClick={() => setLevel(opt.k)} className={`w-full text-left p-3.5 rounded-xl border transition ${level === opt.k ? 'border-blue-600 bg-slate-50' : 'border-slate-200 hover:border-slate-300'}`}>
+                <button key={opt.k} onClick={() => setLevel(opt.k)} className={`w-full text-left p-3.5 rounded-xl border transition ${level === opt.k ? 'border-[#4268E8] bg-[#EEF2FF]/60' : 'border-slate-200 hover:border-slate-300'}`}>
                   <div className="text-[13px] font-semibold text-slate-900">{opt.title}</div>
                   <div className="text-xs text-slate-500 mt-0.5">{opt.desc}</div>
                 </button>
@@ -323,11 +323,11 @@ export default function OnboardingModal({ open, onClose, onComplete, defaultLeve
           </button>
           {err && <span className="text-xs text-rose-600 mr-auto">{err}</span>}
           {step < 3 ? (
-            <button onClick={() => void nextStep()} className="h-8 px-4 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 flex items-center gap-1">
+            <button onClick={() => void nextStep()} className="h-8 px-4 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] flex items-center gap-1 transition">
               下一步 <ArrowRight size={13} />
             </button>
           ) : (
-            <button onClick={finish} className="h-8 px-4 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-700 flex items-center gap-1">
+            <button onClick={finish} className="h-8 px-4 rounded-lg bg-[#4268E8] text-white text-xs font-medium hover:bg-[#3557D0] flex items-center gap-1 transition">
               <Check size={13} /> {inspectRes?.hasGit ? '完成并启动监听' : '以普通目录接入'}
             </button>
           )}
