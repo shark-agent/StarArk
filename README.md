@@ -128,6 +128,6 @@ StarArk/
 
 ---
 
-## 开源协议
+## 协议说明
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 协议发布（`LicenseRef-MITNC-1.0`，Source-Available）。
